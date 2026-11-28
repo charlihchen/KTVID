@@ -370,11 +370,21 @@ function filesFromEntry(entry) {
 }
 function filesFromDataTransfer(dt) {
   var items = dt.items ? Array.prototype.slice.call(dt.items) : [];
-  var entries = items.map(function (it) { return it.webkitGetAsEntry && it.webkitGetAsEntry(); }).filter(Boolean);
-  if (entries.length) return Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
-    var all = []; chunks.forEach(function (c) { all = all.concat(c); }); return all;
+  var entries = items.map(function (it) {
+    var fn = it.getAsEntry || it.webkitGetAsEntry;
+    return fn ? fn.call(it) : null;
+  }).filter(Boolean);
+  var fromFiles = dt.files ? Array.prototype.slice.call(dt.files) : [];
+  if (!entries.length) return Promise.resolve(fromFiles);
+  return Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
+    var all = []; chunks.forEach(function (c) { all = all.concat(c); });
+    // Union with dt.files: covers items whose entry API returned null.
+    fromFiles.forEach(function (f) {
+      var dup = all.some(function (g) { return g.name === f.name && g.size === f.size; });
+      if (!dup) all.push(f);
+    });
+    return all;
   });
-  return Promise.resolve(dt.files ? Array.prototype.slice.call(dt.files) : []);
 }
 var dragDepth = 0;
 ["dragenter", "dragover"].forEach(function (ev) {
@@ -387,7 +397,15 @@ var dragDepth = 0;
 document.addEventListener("dragleave", function () { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove("dragging"); });
 document.addEventListener("drop", function (e) {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
-  filesFromDataTransfer(e.dataTransfer).then(handleFiles);
+  var dt = e.dataTransfer;
+  var itemCount = dt.items ? dt.items.length : 0;
+  var hasEntryApi = itemCount > 0 && !!(dt.items[0].getAsEntry || dt.items[0].webkitGetAsEntry);
+  log("Drop: " + itemCount + " item(s), folder-entry API " + (hasEntryApi ? "available" : "NOT available") + ".");
+  filesFromDataTransfer(dt).then(function (files) {
+    log("Drop: entry walk found " + files.length + " file(s).");
+    if (!files.length && itemCount) log("Hint: this browser did not expose the dropped folder's contents — use 'Choose folder' instead (it reads sub-folders).");
+    handleFiles(files);
+  });
 });
 
 /* ---- pickers ---- */

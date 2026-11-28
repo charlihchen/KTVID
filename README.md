@@ -94,6 +94,15 @@ Two ways to use the same app:
   `.mkv` / `.mpg` / `.DAT` durations stay blank here — fill them with
   `ktvid_durations.py` (above), then re-import the JSON.
 
+### A note on dropping folders
+
+Dropping a folder reads its sub-folders too (the app walks the folder
+tree). If a folder drop ever reads nothing in your browser — some
+browsers do not expose a dropped folder's contents when the page is
+opened as a local file — use **Choose folder** instead: it reads the
+whole folder including sub-folders. The log at the bottom of the page
+says how many files each drop found, which tells you which case you hit.
+
 ## ktvid.json format
 
 A JSON list; one object per song. Field names:
