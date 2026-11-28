@@ -368,22 +368,65 @@ function filesFromEntry(entry) {
     resolve([]);
   });
 }
+// Walk a FileSystemHandle (File System Access API) recursively.
+// This is the primary path: the legacy Entry API (webkitGetAsEntry /
+// readEntries) throws on Chromium/Edge on Windows 11 for folders dragged
+// out of Explorer ("A URI supplied to the API was malformed..."), so a
+// dropped folder's contents were silently lost. One broken child is
+// skipped without losing its siblings.
+async function filesFromHandle(handle) {
+  if (!handle) return [];
+  try {
+    if (handle.kind === "file") {
+      var f = await handle.getFile();
+      return [f];
+    }
+    if (handle.kind === "directory") {
+      var out = [];
+      for await (var child of handle.values()) {
+        out = out.concat(await filesFromHandle(child));
+      }
+      return out;
+    }
+  } catch (e) { /* unreadable entry: skip it, keep siblings */ }
+  return [];
+}
+
+function unionFiles(all, extra) {
+  extra.forEach(function (f) {
+    var dup = all.some(function (g) { return g.name === f.name && g.size === f.size; });
+    if (!dup) all.push(f);
+  });
+  return all;
+}
+
 function filesFromDataTransfer(dt) {
   var items = dt.items ? Array.prototype.slice.call(dt.items) : [];
-  var entries = items.map(function (it) {
-    var fn = it.getAsEntry || it.webkitGetAsEntry;
-    return fn ? fn.call(it) : null;
-  }).filter(Boolean);
   var fromFiles = dt.files ? Array.prototype.slice.call(dt.files) : [];
-  if (!entries.length) return Promise.resolve(fromFiles);
-  return Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
-    var all = []; chunks.forEach(function (c) { all = all.concat(c); });
-    // Union with dt.files: covers items whose entry API returned null.
-    fromFiles.forEach(function (f) {
-      var dup = all.some(function (g) { return g.name === f.name && g.size === f.size; });
-      if (!dup) all.push(f);
+  // Prefer the File System Access API (see filesFromHandle).
+  var handleJobs = items.map(function (it) {
+    if (!it.getAsFileSystemHandle) return Promise.resolve(null);
+    try { return it.getAsFileSystemHandle().catch(function () { return null; }); }
+    catch (e) { return Promise.resolve(null); }
+  });
+  return Promise.all(handleJobs).then(function (handles) {
+    var real = handles.filter(Boolean);
+    if (real.length) {
+      return Promise.all(real.map(filesFromHandle)).then(function (chunks) {
+        var all = []; chunks.forEach(function (c) { all = all.concat(c); });
+        return unionFiles(all, fromFiles);
+      });
+    }
+    // Legacy Entry API fallback (Firefox/Safari), then dt.files.
+    var entries = items.map(function (it) {
+      var fn = it.getAsEntry || it.webkitGetAsEntry;
+      try { return fn ? fn.call(it) : null; } catch (e) { return null; }
+    }).filter(Boolean);
+    if (!entries.length) return Promise.resolve(fromFiles);
+    return Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
+      var all2 = []; chunks.forEach(function (c) { all2 = all2.concat(c); });
+      return unionFiles(all2, fromFiles);
     });
-    return all;
   });
 }
 var dragDepth = 0;
@@ -399,8 +442,9 @@ document.addEventListener("drop", function (e) {
   e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
   var dt = e.dataTransfer;
   var itemCount = dt.items ? dt.items.length : 0;
+  var hasHandleApi = itemCount > 0 && !!dt.items[0].getAsFileSystemHandle;
   var hasEntryApi = itemCount > 0 && !!(dt.items[0].getAsEntry || dt.items[0].webkitGetAsEntry);
-  log("Drop: " + itemCount + " item(s), folder-entry API " + (hasEntryApi ? "available" : "NOT available") + ".");
+  log("Drop: " + itemCount + " item(s), file-system-handle API " + (hasHandleApi ? "available" : "NOT available") + ", folder-entry API " + (hasEntryApi ? "available" : "NOT available") + ".");
   filesFromDataTransfer(dt).then(function (files) {
     log("Drop: entry walk found " + files.length + " file(s).");
     if (!files.length && itemCount) log("Hint: this browser did not expose the dropped folder's contents — use 'Choose folder' instead (it reads sub-folders).");
