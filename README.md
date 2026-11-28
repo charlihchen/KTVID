@@ -59,9 +59,11 @@ Two ways to use the same app:
 1. **Drop** karaoke files, or a whole folder, anywhere on the page (or
    use Choose files / Choose folder). Each file becomes one row: KTV ID,
    filename, file size (KB), extension, duration, and the song info
-   parsed out of the filename (see below). A file dropped twice is
-   skipped as a duplicate; a file whose row already exists (e.g. from a
-   CSV import) gets its size and duration filled in instead.
+   parsed out of the filename (see below). A file is a duplicate when its
+   filename and file size both match a row — dropping it twice adds
+   nothing. The same filename with a different size is a different file
+   and gets its own row. A file whose row already exists without a size
+   (e.g. from a CSV import) gets its size and duration filled in instead.
 2. **Edit** any field right in the table (KTV ID, duration, title,
    singers, language, categories). Filename and file size are facts from
    the file and are not editable. Rows missing a duration or a title are

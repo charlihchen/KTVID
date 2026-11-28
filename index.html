@@ -301,11 +301,19 @@ function probeDuration(file) {
 }
 
 /* ---- adding dropped / picked files ---- */
+// A row is the same file when the filename (or KTV ID) matches AND the
+// file size agrees. Same name but a different size = a different file
+// (e.g. the same song in two folders, or a re-encoded copy), so it gets
+// its own row. A row with no size yet (e.g. from a CSV import) matches
+// by name and gets its size filled in.
 function findRow(file) {
   var name = file.name.toLowerCase(), id = parseKtvId(file.name);
+  var sizeKb = Math.floor(file.size / 1024);
   for (var i = 0; i < rows.length; i++) {
-    if (rows[i].filename.toLowerCase() === name) return rows[i];
-    if (id && rows[i].ktv_id === id) return rows[i];
+    var r = rows[i];
+    if (r.filename.toLowerCase() !== name && !(id && r.ktv_id === id)) continue;
+    if (r.size_kb !== "" && +r.size_kb !== sizeKb) continue;
+    return r;
   }
   return null;
 }
@@ -475,10 +483,14 @@ function importRecords(records, label) {
     if (!inc || typeof inc !== "object") return;
     var fn = (inc.filename || inc["KTV song"] || "").toString();
     var id = (inc.ktv_id || inc.id || "").toString();
+    var incSize = (inc.size_kb !== undefined && inc.size_kb !== "" && inc.size_kb !== null) ? +inc.size_kb : null;
     var row = null;
     for (var i = 0; i < rows.length; i++) {
-      if (fn && rows[i].filename.toLowerCase() === fn.toLowerCase()) { row = rows[i]; break; }
-      if (!row && id && rows[i].ktv_id === id) row = rows[i];
+      var r = rows[i];
+      // Same name but a different size = a different file; keep looking.
+      if (r.size_kb !== "" && incSize !== null && +r.size_kb !== incSize) continue;
+      if (fn && r.filename.toLowerCase() === fn.toLowerCase()) { row = r; break; }
+      if (!row && id && r.ktv_id === id) row = r;
     }
     if (!row) {
       var fresh = { ktv_id: id || (fn ? parseKtvId(fn) || fn.replace(/\.[^.]*$/, "") : ""),
