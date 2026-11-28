@@ -42,3 +42,103 @@ builds one from the folder scan.
 Needs ffmpeg: `ffmpeg.exe` next to the script, or imageio-ffmpeg in this
 Python, or ffmpeg on PATH. (KTVOCR already finds ffmpeg the same way, so
 if KTVOCR works, this should too.)
+
+## Web app
+
+Two ways to use the same app:
+
+- **Hosted app** — the KTVID app in Muse (no install, opens in the
+  browser; entries are saved in the app).
+- **Standalone app (`index.html`)** — double-click it to open in
+  Chrome/Edge on any machine, or serve the repo with GitHub Pages.
+  Same features; entries are saved in that browser's localStorage.
+  Nothing is uploaded anywhere in either version.
+
+### How to use it
+
+1. **Drop** karaoke files, or a whole folder, anywhere on the page (or
+   use Choose files / Choose folder). Each file becomes one row: KTV ID,
+   filename, file size (KB), extension, duration, and the song info
+   parsed out of the filename (see below). A file dropped twice is
+   skipped as a duplicate; a file whose row already exists (e.g. from a
+   CSV import) gets its size and duration filled in instead.
+2. **Edit** any field right in the table (KTV ID, duration, title,
+   singers, language, categories). Filename and file size are facts from
+   the file and are not editable. Rows missing a duration or a title are
+   flagged. Use the search box to find a song.
+3. **Import ktvid.json** — merges into the library: new rows are added,
+   and existing rows get their still-blank fields filled in. Filled
+   fields are never overwritten. Re-importing is safe (importing the same
+   file twice changes nothing the second time).
+4. **Import master CSV** — imports a reviewed KTVOCR CSV (e.g.
+   `國語_cleaned_20261027.csv`): `title_final`, `singer_final`,
+   `singer2_final` and `language_final` fill the song fields for the
+   matching file (matched by filename or KTV ID). This is how you seed
+   the song info for thousands of videos without typing it.
+5. **Export ktvid.json** — downloads the whole library as `ktvid.json`
+   (one list, one row per song). That file is the reference KTVOCR reads.
+
+### How filenames are parsed
+
+- **KTV ID**: the all-digit filename stem (`60110007.mkv` → `60110007`);
+  otherwise the filename stem itself.
+- **Renamed files** (`singer-title-language-category.ext`): the trailing
+  `-<language>-<category>` is read as language + category; a singer
+  joined with `+` or `&` splits into singer / singer 2.
+- **Parentheses**: a note like `(迴音經典)`, `(瑞影)` or `(DVD)` goes to
+  Category 2. A note that is a language–category pair, e.g.
+  `(國語-男歌星)`, splits into Language `國語` + Category `男歌星`;
+  a lone `(國語)` becomes Language. A note never overwrites a language
+  or category the filename already supplied.
+- **Duration**: read in the browser for `.mp4` / `.mov` / `.webm` only.
+  `.mkv` / `.mpg` / `.DAT` durations stay blank here — fill them with
+  `ktvid_durations.py` (above), then re-import the JSON.
+
+## ktvid.json format
+
+A JSON list; one object per song. Field names:
+
+| Field | Meaning |
+|---|---|
+| `ktv_id` | KTV ID (number in the filename, or the filename stem) |
+| `filename` | File name, e.g. `60110007.mkv` |
+| `size_kb` | File size in KB |
+| `extension` | `.mkv`, `.mpg`, `.DAT`, … |
+| `duration` | Last frame time, `MM:SS` (e.g. `04:08`) |
+| `title` | Song title |
+| `singer`, `singer2`, `singer3` | Singers (duet: singer + singer 2) |
+| `language` | 英語 / 國語 / 日語 / 韓語 / 台語 / 粵語 |
+| `category` | 男歌星 / 女歌星 / 團體 / 合唱 / 外國男 / 外國女 / 外國團體 |
+| `category2`, `category3` | Extra notes (e.g. `迴音經典`, `唱唱練歌房`) |
+
+Example:
+
+```json
+[
+  {
+    "ktv_id": "60110007",
+    "filename": "孫悅+邰正宵-好人好夢(迴音經典)-國語-合唱.mkv",
+    "size_kb": 131011,
+    "extension": ".mkv",
+    "duration": "04:08",
+    "title": "好人好夢",
+    "singer": "孫悅",
+    "singer2": "邰正宵",
+    "singer3": "",
+    "language": "國語",
+    "category": "合唱",
+    "category2": "迴音經典",
+    "category3": ""
+  }
+]
+```
+
+## Workflow (putting it together)
+
+1. Drop a karaoke folder into the web app (names parsed, sizes filled).
+2. Import the reviewed KTVOCR master CSV to fill titles/singers by ID.
+3. Export `ktvid.json`.
+4. Run `ktvid_durations.py` on the folder to fill `.mkv` / `.mpg` /
+   `.DAT` durations, then import the updated JSON back (merge mode).
+5. The finished `ktvid.json` is the reference KTVOCR uses when guessing
+   a video's title and singer (KTVOCR-side lookup is a separate step).

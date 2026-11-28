@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KTVID — Karaoke Song ID Database</title>
+<style>
+  :root { --line: #ddd; --muted: #666; --flag: #b3261e; --ok: #137333; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 16px 20px 40px; color: #222; }
+  h1 { margin: 0 0 4px; font-size: 26px; }
+  .sub { color: var(--muted); margin: 0 0 14px; max-width: 900px; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+  button { padding: 7px 12px; border: 1px solid #999; border-radius: 6px; background: #fff; cursor: pointer; font-size: 14px; }
+  button.primary { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+  button.danger { color: var(--flag); border-color: var(--flag); }
+  button:disabled { opacity: .5; cursor: default; }
+  #search { padding: 7px 10px; border: 1px solid #999; border-radius: 6px; font-size: 14px; min-width: 220px; }
+  #stats { color: var(--muted); font-size: 13px; margin: 4px 0 10px; }
+  #stats b { color: #222; }
+  #progress { font-size: 13px; color: var(--muted); margin-bottom: 8px; min-height: 18px; }
+  #dropHint { border: 2px dashed #aaa; border-radius: 10px; padding: 18px; text-align: center; color: var(--muted); margin-bottom: 12px; }
+  body.dragging #dropHint { border-color: #1a73e8; background: #e8f0fe; color: #1a73e8; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: middle; }
+  th { background: #f2f2f2; position: sticky; top: 0; }
+  td input { width: 100%; border: none; padding: 3px 2px; font-size: 13px; background: transparent; }
+  td input:focus { outline: 2px solid #1a73e8; background: #fff; }
+  td.ro { color: #444; white-space: nowrap; }
+  td.missing { color: var(--flag); font-weight: 600; }
+  td .flag { color: var(--flag); font-size: 12px; }
+  tr:hover td { background: #fafafa; }
+  .nowrap { white-space: nowrap; }
+  #log { white-space: pre-wrap; font-size: 13px; color: var(--muted); margin-top: 12px; max-height: 220px; overflow: auto; border-top: 1px solid var(--line); padding-top: 8px; }
+  .del { color: var(--flag); border: none; background: none; font-size: 16px; padding: 2px 6px; }
+</style>
+</head>
+<body>
+<h1>KTVID</h1>
+<p class="sub">Build your karaoke song ID database (<code>ktvid.json</code>) for KTVOCR.
+Drop karaoke files or a whole folder anywhere on this page — the app reads each file's name,
+size, extension and duration, parses the song info out of the filename, and stores everything
+in this browser (nothing is uploaded anywhere). Export <code>ktvid.json</code> when you are done.</p>
+
+<div class="toolbar">
+  <button id="btnFiles">Choose files…</button>
+  <button id="btnFolder">Choose folder…</button>
+  <button id="btnImportJson">Import ktvid.json…</button>
+  <button id="btnImportCsv">Import master CSV…</button>
+  <button id="btnExport" class="primary">Export ktvid.json</button>
+  <button id="btnClear" class="danger">Clear all</button>
+  <input id="search" type="search" placeholder="Search filename, title, singer…">
+  <input id="inFiles" type="file" multiple accept="video/*,.mkv,.mpg,.mpeg,.dat,.avi,.ts,.m2ts,.wmv,.flv,.webm,.mov" hidden>
+  <input id="inFolder" type="file" webkitdirectory hidden>
+  <input id="inJson" type="file" accept=".json,application/json" hidden>
+  <input id="inCsv" type="file" accept=".csv,text/csv" hidden>
+</div>
+
+<div id="stats"></div>
+<div id="progress"></div>
+<div id="dropHint">Drop karaoke files or a folder anywhere on this page.<br>
+<span style="font-size:13px">Duration is read in the browser for .mp4 / .mov / .webm only — .mkv / .mpg / .DAT
+durations stay blank here; fill them with <code>ktvid_durations.py</code> (see README).</span></div>
+
+<table>
+  <thead><tr>
+    <th>KTV ID</th><th>Filename</th><th>Size (KB)</th><th>Ext</th><th>Duration</th>
+    <th>Title</th><th>Singer</th><th>Singer 2</th><th>Singer 3</th><th>Language</th>
+    <th>Category</th><th>Category 2</th><th>Category 3</th><th></th>
+  </tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+<div id="log"></div>
+
+<script>
+"use strict";
+/* KTVID standalone app (single file, no server, no uploads).
+   Same behaviour as the hosted KTVID app: parse filenames, merge imports
+   by filling blank fields only, export ktvid.json. Data is kept in
+   localStorage on this machine; use Export to save a ktvid.json file. */
+
+// __PURE_START__
+var LANGUAGES = ["英語", "國語", "日語", "韓語", "台語", "粵語"];
+var CATEGORIES = ["男歌星", "女歌星", "團體", "合唱", "外國男", "外國女", "外國團體"];
+var VIDEO_EXTS = [".mkv", ".mpg", ".mpeg", ".dat", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".flv", ".webm", ".mov"];
+// Containers a browser <video> element can actually decode for duration.
+var PROBEABLE_EXTS = [".mp4", ".m4v", ".mov", ".webm", ".ogv"];
+
+function isBlank(v) { return v === null || v === undefined || (typeof v === "string" && !v.trim()); }
+
+function fmtDuration(seconds) {
+  var total = Math.round(seconds), h = Math.floor(total / 3600), m = Math.floor((total % 3600) / 60), s = total % 60;
+  function p(n) { return (n < 10 ? "0" : "") + n; }
+  return h ? h + ":" + p(m) + ":" + p(s) : p(m) + ":" + p(s);
+}
+
+function parseKtvId(filename) {
+  var stem = filename.replace(/\.[^.]*$/, "");
+  if (/^\d+$/.test(stem)) return stem;
+  var m = stem.match(/^(\d{4,})/);
+  return m ? m[1] : null;
+}
+
+// Classify one parenthetical note, e.g. "國語-男歌星", "國語", "迴音經典".
+// Fills language/category on the row when they are still blank; anything
+// else is returned as a Category 2 note. Never overwrites what is set.
+function classifyNote(note, row) {
+  var parts = note.split("-"), notes = [];
+  for (var i = 0; i < parts.length; i++) {
+    var p = parts[i].trim();
+    if (!p) continue;
+    if (LANGUAGES.indexOf(p) >= 0) { if (isBlank(row.language)) row.language = p; }
+    else if (CATEGORIES.indexOf(p) >= 0) { if (isBlank(row.category)) row.category = p; }
+    else notes.push(p);
+  }
+  return notes.join("-");
+}
+
+// Parse a karaoke filename into a ktvid.json row.
+// Handles both the numeric form (60110007.mkv) and the renamed form
+// (singer-title-language-category.ext, duets joined with + or &).
+function parseFilename(filename) {
+  var ext = (filename.match(/\.[^.]*$/) || [""])[0];
+  var stem = filename.slice(0, filename.length - ext.length);
+  var row = { ktv_id: "", filename: filename, size_kb: "", extension: ext,
+    duration: "", title: "", singer: "", singer2: "", singer3: "",
+    language: "", category: "", category2: "", category3: "" };
+
+  var numericId = parseKtvId(filename);
+  row.ktv_id = numericId || stem;
+
+  // Tail: -<language>-<category> at the end of the stem.
+  var tail = stem.match(/-(英語|國語|日語|韓語|台語|粵語)-(男歌星|女歌星|團體|合唱|外國男|外國女|外國團體)$/);
+  if (tail) { row.language = tail[1]; row.category = tail[2]; stem = stem.slice(0, stem.length - tail[0].length); }
+
+  // Parenthetical notes: (國語-男歌星), (國語), (迴音經典), (瑞影), (DVD) ...
+  var notes = [];
+  stem = stem.replace(/\(([^)]*)\)/g, function (_, inside) {
+    var left = classifyNote(inside, row);
+    if (left) notes.push(left);
+    return "";
+  });
+  if (notes.length && isBlank(row.category2)) row.category2 = notes.join(" ");
+
+  // Singer - title: split on the first "-".
+  // A short English segment before a CJK title belongs to the singer's
+  // name ("Au-is-雨過之後" -> singer "Au-is", title "雨過之後"), while a
+  // hyphen inside the title ("You-re Gone") stays in the title.
+  var dash = stem.indexOf("-");
+  var singerPart = "", titlePart = stem;
+  if (dash >= 0) {
+    singerPart = stem.slice(0, dash);
+    titlePart = stem.slice(dash + 1);
+    var dash2 = titlePart.indexOf("-");
+    if (dash2 >= 0) {
+      var seg = titlePart.slice(0, dash2), rest = titlePart.slice(dash2 + 1);
+      if (seg.length <= 3 && /^[\u4e00-\u9fff]/.test(rest)) {
+        singerPart = singerPart + "-" + seg;
+        titlePart = rest;
+      }
+    }
+  }
+  if (!numericId) {
+    // A bare title with no singer (no "-") keeps the whole stem as title.
+    var names = singerPart.split(/[+&、]/).map(function (s) { return s.trim(); }).filter(Boolean);
+    row.singer = names[0] || "";
+    row.singer2 = names[1] || "";
+    row.singer3 = names[2] || "";
+    row.title = titlePart.trim().replace(/\s+/g, " ");
+  }
+  return row;
+}
+
+// Minimal CSV parser: handles quoted fields, embedded commas/newlines, BOM.
+function parseCsv(text) {
+  if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
+  var rows = [], row = [], cur = "", quoted = false;
+  for (var i = 0; i < text.length; i++) {
+    var c = text[i];
+    if (quoted) {
+      if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else quoted = false; }
+      else cur += c;
+    } else if (c === '"') quoted = true;
+    else if (c === ",") { row.push(cur); cur = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cur); cur = ""; rows.push(row); row = [];
+    } else cur += c;
+  }
+  if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+  var header = (rows.shift() || []).map(function (h) { return h.trim(); });
+  return rows.filter(function (r) { return r.some(function (c) { return c.trim() !== ""; }); })
+    .map(function (r) {
+      var o = {};
+      header.forEach(function (h, j) { o[h] = (r[j] || "").trim(); });
+      return o;
+    });
+}
+
+// Merge an imported record into an existing row: fill blank fields only,
+// never overwrite a filled value. Returns the number of fields filled.
+function mergeRow(row, incoming) {
+  var filled = 0;
+  var fields = ["ktv_id", "filename", "size_kb", "extension", "duration",
+    "title", "singer", "singer2", "singer3", "language", "category",
+    "category2", "category3"];
+  fields.forEach(function (f) {
+    if (isBlank(row[f]) && !isBlank(incoming[f])) { row[f] = incoming[f]; filled++; }
+  });
+  // A stored combined Category 2 like "國語-男歌星" splits on re-import.
+  if (!isBlank(row.category2)) {
+    var before = { language: row.language, category: row.category, category2: row.category2 };
+    var left = classifyNote(row.category2, row);
+    row.category2 = left;
+    if (row.language !== before.language || row.category !== before.category) filled++;
+  }
+  return filled;
+}
+// __PURE_END__
+
+/* ---- app state & storage ---- */
+var rows = [];
+var STORE_KEY = "ktvid-rows-v1";
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(rows)); } catch (e) { /* private mode etc: session-only */ }
+}
+function load() {
+  try {
+    var raw = localStorage.getItem(STORE_KEY);
+    if (raw) rows = JSON.parse(raw) || [];
+  } catch (e) { rows = []; }
+}
+
+/* ---- helpers ---- */
+var $ = function (id) { return document.getElementById(id); };
+function log(msg) { var el = $("log"); el.textContent += msg + "\n"; el.scrollTop = el.scrollHeight; }
+function esc(s) { return String(s === undefined || s === null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
+function baseName(p) { return p.split(/[\\/]/).pop(); }
+
+/* ---- rendering ---- */
+function filteredRows() {
+  var q = $("search").value.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter(function (r) {
+    return [r.ktv_id, r.filename, r.title, r.singer, r.singer2, r.language, r.category, r.category2]
+      .join(" ").toLowerCase().indexOf(q) >= 0;
+  });
+}
+function render() {
+  var list = filteredRows(), html = "";
+  list.forEach(function (r) {
+    var idx = rows.indexOf(r);
+    function inp(f) {
+      return '<input data-idx="' + idx + '" data-f="' + f + '" value="' + esc(r[f]) + '">';
+    }
+    html += "<tr>" +
+      "<td>" + inp("ktv_id") + "</td>" +
+      "<td class='ro'>" + esc(r.filename) + "</td>" +
+      "<td class='ro'>" + esc(r.size_kb) + "</td>" +
+      "<td class='ro'>" + esc(r.extension) + "</td>" +
+      "<td>" + inp("duration") + (isBlank(r.duration) ? ' <span class="flag">no duration</span>' : "") + "</td>" +
+      "<td>" + inp("title") + (isBlank(r.title) ? ' <span class="flag">no title</span>' : "") + "</td>" +
+      "<td>" + inp("singer") + "</td><td>" + inp("singer2") + "</td><td>" + inp("singer3") + "</td>" +
+      "<td>" + inp("language") + "</td><td>" + inp("category") + "</td><td>" + inp("category2") + "</td><td>" + inp("category3") + "</td>" +
+      '<td><button class="del" data-del="' + idx + '" title="Delete row">×</button></td></tr>';
+  });
+  $("rows").innerHTML = html;
+  var noDur = rows.filter(function (r) { return isBlank(r.duration); }).length;
+  var noTitle = rows.filter(function (r) { return isBlank(r.title); }).length;
+  $("stats").innerHTML = "<b>" + rows.length + "</b> songs · <b>" + noDur + "</b> missing duration · <b>" + noTitle + "</b> missing title";
+}
+$("rows").addEventListener("change", function (e) {
+  var t = e.target;
+  if (t.tagName === "INPUT" && t.dataset.idx !== undefined) {
+    rows[+t.dataset.idx][t.dataset.f] = t.value;
+    save(); render();
+  }
+});
+$("rows").addEventListener("click", function (e) {
+  var t = e.target;
+  if (t.dataset.del !== undefined && confirm("Delete this row?")) {
+    rows.splice(+t.dataset.del, 1);
+    save(); render();
+  }
+});
+$("search").addEventListener("input", render);
+
+/* ---- duration probing (browser-decodable containers only) ---- */
+function probeDuration(file) {
+  return new Promise(function (resolve) {
+    var ext = (file.name.match(/\.[^.]*$/) || [""])[0].toLowerCase();
+    if (PROBEABLE_EXTS.indexOf(ext) < 0) { resolve(null); return; } // .mkv/.mpg/.DAT: never decodable here
+    var url = URL.createObjectURL(file), v = document.createElement("video"), done = false;
+    function finish(d) { if (done) return; done = true; URL.revokeObjectURL(url); v.removeAttribute("src"); v.load(); resolve(d); }
+    v.preload = "metadata"; v.muted = true;
+    v.onloadedmetadata = function () { finish(isFinite(v.duration) ? v.duration : null); };
+    v.onerror = function () { finish(null); };
+    setTimeout(function () { finish(null); }, 8000);
+    v.src = url;
+  });
+}
+
+/* ---- adding dropped / picked files ---- */
+function findRow(file) {
+  var name = file.name.toLowerCase(), id = parseKtvId(file.name);
+  for (var i = 0; i < rows.length; i++) {
+    if (rows[i].filename.toLowerCase() === name) return rows[i];
+    if (id && rows[i].ktv_id === id) return rows[i];
+  }
+  return null;
+}
+var probeQueue = [], probing = 0;
+function pumpProbes() {
+  while (probing < 4 && probeQueue.length) {
+    var job = probeQueue.shift(); probing++;
+    probeDuration(job.file).then(function (sec) {
+      probing--;
+      if (sec !== null && isBlank(job.row.duration)) { job.row.duration = fmtDuration(sec); save(); render(); }
+      pumpProbes();
+    });
+  }
+}
+function handleFiles(files) {
+  var list = Array.prototype.slice.call(files).filter(function (f) {
+    return VIDEO_EXTS.indexOf((f.name.match(/\.[^.]*$/) || [""])[0].toLowerCase()) >= 0;
+  });
+  if (!list.length) { $("progress").textContent = "No karaoke video files in that drop."; return; }
+  var added = 0, filled = 0, skipped = 0;
+  list.forEach(function (file) {
+    var existing = findRow(file), sizeKb = Math.floor(file.size / 1024);
+    if (existing && existing.size_kb !== "" && +existing.size_kb === sizeKb) { skipped++; return; }
+    if (existing) {
+      var parsed = parseFilename(file.name);
+      var n = mergeRow(existing, parsed);
+      if (isBlank(existing.size_kb)) { existing.size_kb = sizeKb; n++; }
+      if (isBlank(existing.duration)) probeQueue.push({ file: file, row: existing });
+      if (n > 0) filled++;
+    } else {
+      var row = parseFilename(file.name);
+      row.size_kb = sizeKb;
+      rows.push(row); added++;
+      probeQueue.push({ file: file, row: row });
+    }
+  });
+  rows.sort(function (a, b) { return a.filename.localeCompare(b.filename); });
+  save(); render(); pumpProbes();
+  $("progress").textContent = "Added " + added + " · filled in " + filled + " · skipped " + skipped + " exact duplicates. Reading durations…";
+  log("Drop: +" + added + " new, " + filled + " filled in, " + skipped + " duplicates skipped (" + list.length + " video files).");
+}
+
+/* ---- folder traversal for drag & drop / folder picker ---- */
+function filesFromEntry(entry) {
+  return new Promise(function (resolve) {
+    if (entry.isFile) { entry.file(function (f) { resolve([f]); }, function () { resolve([]); }); return; }
+    if (entry.isDirectory) {
+      var reader = entry.createReader(), out = [];
+      (function readBatch() {
+        reader.readEntries(function (entries) {
+          if (!entries.length) { resolve(out); return; }
+          Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
+            chunks.forEach(function (c) { out = out.concat(c); });
+            readBatch();
+          });
+        }, function () { resolve(out); });
+      })();
+      return;
+    }
+    resolve([]);
+  });
+}
+function filesFromDataTransfer(dt) {
+  var items = dt.items ? Array.prototype.slice.call(dt.items) : [];
+  var entries = items.map(function (it) { return it.webkitGetAsEntry && it.webkitGetAsEntry(); }).filter(Boolean);
+  if (entries.length) return Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
+    var all = []; chunks.forEach(function (c) { all = all.concat(c); }); return all;
+  });
+  return Promise.resolve(dt.files ? Array.prototype.slice.call(dt.files) : []);
+}
+var dragDepth = 0;
+["dragenter", "dragover"].forEach(function (ev) {
+  document.addEventListener(ev, function (e) {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    if (ev === "dragenter") { dragDepth++; document.body.classList.add("dragging"); }
+  });
+});
+document.addEventListener("dragleave", function () { dragDepth = Math.max(0, dragDepth - 1); if (!dragDepth) document.body.classList.remove("dragging"); });
+document.addEventListener("drop", function (e) {
+  e.preventDefault(); dragDepth = 0; document.body.classList.remove("dragging");
+  filesFromDataTransfer(e.dataTransfer).then(handleFiles);
+});
+
+/* ---- pickers ---- */
+$("btnFiles").onclick = function () { $("inFiles").click(); };
+$("btnFolder").onclick = function () { $("inFolder").click(); };
+$("btnImportJson").onclick = function () { $("inJson").click(); };
+$("btnImportCsv").onclick = function () { $("inCsv").click(); };
+$("inFiles").onchange = function (e) { handleFiles(e.target.files); e.target.value = ""; };
+$("inFolder").onchange = function (e) { handleFiles(e.target.files); e.target.value = ""; };
+
+/* ---- import ktvid.json / master CSV ---- */
+function importRecords(records, label) {
+  var added = 0, updated = 0, skipped = 0;
+  records.forEach(function (inc) {
+    if (!inc || typeof inc !== "object") return;
+    var fn = (inc.filename || inc["KTV song"] || "").toString();
+    var id = (inc.ktv_id || inc.id || "").toString();
+    var row = null;
+    for (var i = 0; i < rows.length; i++) {
+      if (fn && rows[i].filename.toLowerCase() === fn.toLowerCase()) { row = rows[i]; break; }
+      if (!row && id && rows[i].ktv_id === id) row = rows[i];
+    }
+    if (!row) {
+      var fresh = { ktv_id: id || (fn ? parseKtvId(fn) || fn.replace(/\.[^.]*$/, "") : ""),
+        filename: fn, size_kb: inc.size_kb !== undefined ? inc.size_kb : "",
+        extension: inc.extension || "", duration: inc.duration || inc.last_frame_time || "",
+        title: inc.title || "", singer: inc.singer || "", singer2: inc.singer2 || "",
+        singer3: inc.singer3 || "", language: inc.language || "",
+        category: inc.category || "", category2: inc.category2 || "",
+        category3: inc.category3 || "" };
+      if (fresh.category2) { fresh.category2 = classifyNote(fresh.category2, fresh); }
+      rows.push(fresh); added++;
+    } else {
+      var before = JSON.stringify(row);
+      var incNorm = { ktv_id: id, filename: fn, size_kb: inc.size_kb, extension: inc.extension,
+        duration: inc.duration || inc.last_frame_time, title: inc.title, singer: inc.singer,
+        singer2: inc.singer2, singer3: inc.singer3, language: inc.language,
+        category: inc.category, category2: inc.category2, category3: inc.category3 };
+      mergeRow(row, incNorm);
+      if (JSON.stringify(row) !== before) updated++; else skipped++;
+    }
+  });
+  rows.sort(function (a, b) { return a.filename.localeCompare(b.filename); });
+  save(); render();
+  $("progress").textContent = label + ": added " + added + ", filled in " + updated + ", skipped " + skipped + " (already complete).";
+  log(label + ": +" + added + " new, " + updated + " filled in, " + skipped + " unchanged.");
+}
+$("inJson").onchange = function (e) {
+  var f = e.target.files[0]; if (!f) return;
+  var r = new FileReader();
+  r.onload = function () {
+    try {
+      var data = JSON.parse(r.result);
+      var list = Array.isArray(data) ? data : Object.keys(data).map(function (k) { var v = data[k]; if (typeof v === "object") v.ktv_id = v.ktv_id || k; return v; });
+      importRecords(list, "ktvid.json import");
+    } catch (err) { alert("Could not read that JSON file: " + err.message); }
+  };
+  r.readAsText(f); e.target.value = "";
+};
+$("inCsv").onchange = function (e) {
+  var f = e.target.files[0]; if (!f) return;
+  var r = new FileReader();
+  r.onload = function () {
+    try {
+      var parsed = parseCsv(r.result);
+      var list = parsed.map(function (o) {
+        var path = o.original_path || o.filename || o["KTV song"] || "";
+        var fn = baseName(path);
+        return { ktv_id: parseKtvId(fn) || "", filename: fn,
+          title: o.title_final || o.title || "", singer: o.singer_final || o.singer || "",
+          singer2: o.singer2_final || o.singer2 || "", singer3: o.singer3_final || o.singer3 || "",
+          language: o.language_final || o.language || "",
+          category: o.category_final || o.category || "" };
+      }).filter(function (o) { return o.filename; });
+      importRecords(list, "CSV import (" + list.length + " rows)");
+    } catch (err) { alert("Could not read that CSV file: " + err.message); }
+  };
+  r.readAsText(f); e.target.value = "";
+};
+
+/* ---- export / clear ---- */
+$("btnExport").onclick = function () {
+  var blob = new Blob([JSON.stringify(rows, null, 2) + "\n"], { type: "application/json" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "ktvid.json"; a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  log("Exported ktvid.json (" + rows.length + " rows).");
+};
+$("btnClear").onclick = function () {
+  if (confirm("Delete ALL " + rows.length + " rows? Export ktvid.json first if you want a backup.")) {
+    rows = []; save(); render(); log("Library cleared.");
+  }
+};
+
+load();
+render();
+</script>
+</body>
+</html>
