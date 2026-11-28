@@ -6,7 +6,7 @@ The reason to create the repo is to help KTVOCR to have another way of identifin
 - Listening music to recognize song by Song Tag(AKA. Metadata) or Song ID(AKA. Spotify track ID, YouTube video ID, or ACRCloud fingerprint hash)
 - Or others music tag database
 
-Why not just create a Karaoke song's ID database as concrete json list for KTVOCR as reference point since its guess "right" rate is so poor.
+Why not just create a Karaoke song's ID database as concrete json list like ktvid.json for KTVOCR as reference point since its guess "right" rate is so poor.
 
 Here is the idea of KTV song ID format:
 
