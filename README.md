@@ -1,2 +1,15 @@
 # KTVID
 Scan Karaoke music files to log its file size, first &amp; last frame, song title, singer, category etc. into database.
+
+The reason to create the repo is to help KTVOCR to have another way of identifing the Karaoke music file, not just by 
+- The OCR few video frame to get the song tile, singer
+- Lisen to identify by Shazam's database
+- Or others music tag database
+
+Why not just create a Karaoke song's ID database as concrete json list for KTVOCR as reference point since its guess right rate is so poor.
+
+Here is the idea of KTV song ID format:
+
+| KTV song | File size | File extension | last frame time | Song title | Singer | Singer 2 | Singer 3 | Language | Category | Category2 | Category3 |
+|----------|-----------|----------------|-----------------|------------|--------|----------|----------|----------|----------|-----------|-----------|
+| song1 | 131,011 KB | .mkv | 04:08 | 好人好夢 | 孫悅 | 邰正宵 |  | 國語 | 合唱 | 迴音經典 |  |
