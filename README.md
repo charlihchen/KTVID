@@ -3,7 +3,7 @@ Scan Karaoke music files to log its file size, first &amp; last frame, song titl
 
 The reason to create the repo is to help KTVOCR to have another way of identifing the Karaoke music file, not just by 
 - The OCR few video frame to get the song tile, singer
-- Lisen to identify by Shazam's database
+- Listening music to recognize song by Song Tag(AKA. Metadata) or Song ID(AKA. Spotify track ID, YouTube video ID, or ACRCloud fingerprint hash)
 - Or others music tag database
 
 Why not just create a Karaoke song's ID database as concrete json list for KTVOCR as reference point since its guess right rate is so poor.
