@@ -10,6 +10,7 @@ Why not just create a Karaoke song's ID database as concrete json list for KTVOC
 
 Here is the idea of KTV song ID format:
 
-| KTV song | File size | File extension | last frame time | Song title | Singer | Singer 2 | Singer 3 | Language | Category | Category2 | Category3 |
+| KTV song | File size(KB) | File extension | last frame time | Song title | Singer | Singer 2 | Singer 3 | Language | Category | Category2 | Category3 |
 |----------|-----------|----------------|-----------------|------------|--------|----------|----------|----------|----------|-----------|-----------|
-| song1 | 131,011 KB | .mkv | 04:08 | 好人好夢 | 孫悅 | 邰正宵 |  | 國語 | 合唱 | 迴音經典 |  |
+| song1 | 131,011 | .mkv | 04:08 | 好人好夢 | 孫悅 | 邰正宵 |  | 國語 | 合唱 | 迴音經典 |  |
+| song2 | 68,646 | .mpg | 03:48 | 去有風的地方 | 郁可唯 |  |  | 國語 | 女歌星 | 簡體中文 |  |
