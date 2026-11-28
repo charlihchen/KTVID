@@ -85,6 +85,14 @@ def media_duration(ffmpeg, path):
             [ffmpeg, "-i", path],
             capture_output=True,
             text=True,
+            # ffmpeg prints the input filename (often Chinese) in its
+            # stderr. On Traditional Chinese Windows that text is not
+            # valid in the cp1252 codec Python picks by default, and the
+            # decode raises UnicodeDecodeError, killing the duration read
+            # (seen 2026-11-28 on "Au-is-雨過之後(國語-男歌星).mpg").
+            # Replace undecodable bytes instead: the "Duration:" line
+            # itself is pure ASCII and always survives.
+            errors="replace",
             creationflags=(
                 subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
             ),
