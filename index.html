@@ -349,58 +349,61 @@ function handleFiles(files) {
 }
 
 /* ---- folder traversal for drag & drop / folder picker ---- */
-function filesFromEntry(entry) {
+function filesFromEntry(entry, emit) {
   return new Promise(function (resolve) {
-    if (entry.isFile) { entry.file(function (f) { resolve([f]); }, function () { resolve([]); }); return; }
+    if (entry.isFile) { entry.file(function (f) { emit.push(f); resolve(); }, function () { resolve(); }); return; }
     if (entry.isDirectory) {
-      var reader = entry.createReader(), out = [];
+      var reader = entry.createReader();
       (function readBatch() {
         reader.readEntries(function (entries) {
-          if (!entries.length) { resolve(out); return; }
-          Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
-            chunks.forEach(function (c) { out = out.concat(c); });
-            readBatch();
-          });
-        }, function () { resolve(out); });
+          if (!entries.length) { resolve(); return; }
+          Promise.all(entries.map(function (en) { return filesFromEntry(en, emit); })).then(readBatch);
+        }, function () { resolve(); });
       })();
       return;
     }
-    resolve([]);
+    resolve();
   });
 }
-// Walk a FileSystemHandle (File System Access API) recursively.
+// Walk a FileSystemHandle (File System Access API) recursively, pushing
+// each file to emit.push() as it is found so the page can show rows while
+// a big folder (e.g. a network drive) is still being read.
 // This is the primary path: the legacy Entry API (webkitGetAsEntry /
 // readEntries) throws on Chromium/Edge on Windows 11 for folders dragged
 // out of Explorer ("A URI supplied to the API was malformed..."), so a
 // dropped folder's contents were silently lost. One broken child is
 // skipped without losing its siblings.
-async function filesFromHandle(handle) {
-  if (!handle) return [];
+async function filesFromHandle(handle, emit) {
+  if (!handle) return;
   try {
     if (handle.kind === "file") {
-      var f = await handle.getFile();
-      return [f];
+      emit.push(await handle.getFile());
+      return;
     }
     if (handle.kind === "directory") {
-      var out = [];
       for await (var child of handle.values()) {
-        out = out.concat(await filesFromHandle(child));
+        await filesFromHandle(child, emit);
       }
-      return out;
     }
   } catch (e) { /* unreadable entry: skip it, keep siblings */ }
-  return [];
 }
 
-function unionFiles(all, extra) {
-  extra.forEach(function (f) {
-    var dup = all.some(function (g) { return g.name === f.name && g.size === f.size; });
-    if (!dup) all.push(f);
-  });
-  return all;
+// Collects files into batches and calls onBatch per batch, so rows appear
+// while a big folder is still being walked.
+function makeBatchEmitter(onBatch, batchSize) {
+  var buf = [];
+  function flush() {
+    if (!buf.length) return;
+    var b = buf; buf = [];
+    onBatch(b);
+  }
+  return {
+    push: function (f) { buf.push(f); if (buf.length >= (batchSize || 200)) flush(); },
+    flush: flush
+  };
 }
 
-function filesFromDataTransfer(dt) {
+function filesFromDataTransfer(dt, emit) {
   var items = dt.items ? Array.prototype.slice.call(dt.items) : [];
   var fromFiles = dt.files ? Array.prototype.slice.call(dt.files) : [];
   // Prefer the File System Access API (see filesFromHandle).
@@ -412,9 +415,8 @@ function filesFromDataTransfer(dt) {
   return Promise.all(handleJobs).then(function (handles) {
     var real = handles.filter(Boolean);
     if (real.length) {
-      return Promise.all(real.map(filesFromHandle)).then(function (chunks) {
-        var all = []; chunks.forEach(function (c) { all = all.concat(c); });
-        return unionFiles(all, fromFiles);
+      return Promise.all(real.map(function (h) { return filesFromHandle(h, emit); })).then(function () {
+        fromFiles.forEach(function (f) { emit.push(f); });
       });
     }
     // Legacy Entry API fallback (Firefox/Safari), then dt.files.
@@ -422,10 +424,9 @@ function filesFromDataTransfer(dt) {
       var fn = it.getAsEntry || it.webkitGetAsEntry;
       try { return fn ? fn.call(it) : null; } catch (e) { return null; }
     }).filter(Boolean);
-    if (!entries.length) return Promise.resolve(fromFiles);
-    return Promise.all(entries.map(filesFromEntry)).then(function (chunks) {
-      var all2 = []; chunks.forEach(function (c) { all2 = all2.concat(c); });
-      return unionFiles(all2, fromFiles);
+    if (!entries.length) { fromFiles.forEach(function (f) { emit.push(f); }); return; }
+    return Promise.all(entries.map(function (en) { return filesFromEntry(en, emit); })).then(function () {
+      fromFiles.forEach(function (f) { emit.push(f); });
     });
   });
 }
@@ -445,10 +446,17 @@ document.addEventListener("drop", function (e) {
   var hasHandleApi = itemCount > 0 && !!dt.items[0].getAsFileSystemHandle;
   var hasEntryApi = itemCount > 0 && !!(dt.items[0].getAsEntry || dt.items[0].webkitGetAsEntry);
   log("Drop: " + itemCount + " item(s), file-system-handle API " + (hasHandleApi ? "available" : "NOT available") + ", folder-entry API " + (hasEntryApi ? "available" : "NOT available") + ".");
-  filesFromDataTransfer(dt).then(function (files) {
-    log("Drop: entry walk found " + files.length + " file(s).");
-    if (!files.length && itemCount) log("Hint: this browser did not expose the dropped folder's contents — use 'Choose folder' instead (it reads sub-folders).");
-    handleFiles(files);
+  var found = 0;
+  var emitter = makeBatchEmitter(function (batch) {
+    found += batch.length;
+    handleFiles(batch);
+    $("progress").textContent = "Reading folder… " + found + " files found so far.";
+  }, 200);
+  filesFromDataTransfer(dt, emitter).then(function () {
+    emitter.flush();
+    if (!found) log("Hint: this browser did not expose the dropped folder's contents — use 'Choose folder' instead (it reads sub-folders).");
+    else log("Drop: entry walk finished, " + found + " file(s) found.");
+    $("progress").textContent = "Done: " + found + " files found in this drop.";
   });
 });
 
