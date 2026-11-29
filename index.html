@@ -413,14 +413,16 @@ function handleFiles(files) {
   var added = 0, filled = 0, skipped = 0;
   list.forEach(function (file) {
     var existing = findRow(file), sizeKb = Math.floor(file.size / 1024);
-    if (existing && existing.size_kb !== "" && +existing.size_kb === sizeKb) { skipped++; return; }
     if (existing) {
+      // Re-dropping the same file fills in its still-blank fields (e.g. a
+      // title the parser can now read) instead of skipping it — it never
+      // adds a row and never overwrites a filled field.
       var parsed = parseFilename(file.name, known);
       teach(parsed);
       var n = mergeRow(existing, parsed);
       if (isBlank(existing.size_kb)) { existing.size_kb = sizeKb; n++; }
       if (isBlank(existing.duration)) probeQueue.push({ file: file, row: existing });
-      if (n > 0) filled++;
+      if (n > 0) filled++; else skipped++;
     } else {
       var row = parseFilename(file.name, known);
       teach(row);

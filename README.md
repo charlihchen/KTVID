@@ -60,8 +60,9 @@ Two ways to use the same app:
    use Choose files / Choose folder). Each file becomes one row: KTV ID,
    filename, file size (KB), extension, duration, and the song info
    parsed out of the filename (see below). A file is a duplicate when its
-   filename and file size both match a row — dropping it twice adds
-   nothing. The same filename with a different size is a different file
+   filename and file size both match a row — dropping it twice adds no
+   new row (it only fills in any fields that are still blank, e.g. a
+   title the parser can now read). The same filename with a different size is a different file
    and gets its own row. A file whose row already exists without a size
    (e.g. from a CSV import) gets its size and duration filled in instead.
 2. **Edit** any field right in the table (KTV ID, duration, title,
