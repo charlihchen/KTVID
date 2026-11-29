@@ -117,12 +117,14 @@ def fmt_duration(seconds):
 
 
 def parse_ktv_id(filename):
-    """KTV ID from a filename: the all-digit stem (e.g. 60110007)."""
-    stem = os.path.splitext(filename)[0]
-    if re.fullmatch(r"\d+", stem):
-        return stem
-    m = re.match(r"(\d{4,})", stem)
-    return m.group(1) if m else None
+    """KTV ID from a filename: the stem (without extension).
+
+    For a pure-number file (60110007.mkv) this is the number itself.
+    For a renamed file the whole stem identifies it -- the leading
+    digits of a name like 5566-... or 1931... are the singer, not a
+    song number, so they must not be the ID.
+    """
+    return os.path.splitext(filename)[0]
 
 
 def detect_keys(records):
@@ -229,7 +231,7 @@ def main(argv):
 
     files = scan_folder(folder)
     print("Found %d karaoke files under %s" % (len(files), folder))
-    filled_dur = filled_size = already = unreadable = 0
+    filled_dur = filled_size = already = unreadable = fixed_id = 0
     unmatched = []
     new_rows = []
 
@@ -243,6 +245,11 @@ def main(argv):
         if row is None:
             unmatched.append(path)
             continue
+        # KTV ID is derived from the filename: heal a row stored under
+        # the old digits-only rule (e.g. "5566") to the full stem.
+        if row.get(id_key) != stem:
+            row[id_key] = stem
+            fixed_id += 1
         size_kb = os.path.getsize(path) // 1024
         if is_blank(row.get(size_key)):
             row[size_key] = size_kb
@@ -271,7 +278,7 @@ def main(argv):
                 name = os.path.basename(path)
                 seconds = media_duration(ffmpeg, path)
                 new_rows.append({
-                    id_key: parse_ktv_id(name) or os.path.splitext(name)[0],
+                    id_key: parse_ktv_id(name),
                     fn_key: name,
                     size_key: os.path.getsize(path) // 1024,
                     ext_key: os.path.splitext(name)[1],
@@ -295,8 +302,10 @@ def main(argv):
     still_blank = sum(1 for row in data
                       if isinstance(row, dict) and is_blank(row.get(dur_key)))
     print("\nDone: durations filled %d, sizes filled %d, already had "
-          "duration %d, unreadable %d, rows still missing duration %d."
-          % (filled_dur, filled_size, already, unreadable, still_blank))
+          "duration %d, unreadable %d, KTV IDs fixed %d, rows still "
+          "missing duration %d."
+          % (filled_dur, filled_size, already, unreadable, fixed_id,
+             still_blank))
     print("Updated file: %s" % json_path)
     print("Next: import it back into the KTVID web app (merge mode).")
     return 0

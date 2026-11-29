@@ -96,10 +96,12 @@ function fmtDuration(seconds) {
 }
 
 function parseKtvId(filename) {
-  var stem = filename.replace(/\.[^.]*$/, "");
-  if (/^\d+$/.test(stem)) return stem;
-  var m = stem.match(/^(\d{4,})/);
-  return m ? m[1] : null;
+  // KTV ID is the filename stem (without extension). For a pure-number
+  // file (60110007.mkv) this is the number itself; for a renamed file
+  // the whole stem identifies it — the leading digits of a name like
+  // 5566-... or 1931... are the singer, not a song number, so they
+  // must not be the ID (every 5566 song would otherwise share "5566").
+  return filename.replace(/\.[^.]*$/, "");
 }
 
 // Classify one parenthetical note, e.g. "國語-男歌星", "國語", "迴音經典".
@@ -166,8 +168,7 @@ function parseFilename(filename, knownSingers) {
     duration: "", title: "", singer: "", singer2: "", singer3: "",
     language: "", category: "", category2: "", category3: "" };
 
-  var numericId = parseKtvId(filename);
-  row.ktv_id = numericId || stem;
+  row.ktv_id = parseKtvId(filename);
 
   // Tail: -<language>-<category> at the end of the stem.
   var tail = stem.match(/-(英語|國語|日語|韓語|台語|粵語)-(男歌星|女歌星|團體|合唱|外國男|外國女|外國團體)$/);
@@ -206,7 +207,10 @@ function parseFilename(filename, knownSingers) {
     // a bare title, or a bare numeric file (60110007.mkv).
     var split = splitConcatenated(stem, knownSingers);
     if (split) setSingerTitle(row, split.singer, split.title);
-    else if (!numericId) row.title = stem.trim().replace(/\s+/g, " ");
+    // A bare numeric file (60110007.mkv) or a name starting with 4+
+    // digits (1976努特) leaves the title blank; anything else keeps
+    // the whole stem as the title.
+    else if (!/^\d+$/.test(stem) && !/^\d{4,}/.test(stem)) row.title = stem.trim().replace(/\s+/g, " ");
   }
   return row;
 }
@@ -241,6 +245,12 @@ function parseCsv(text) {
 // never overwrite a filled value. Returns the number of fields filled.
 function mergeRow(row, incoming) {
   var filled = 0;
+  // KTV ID is derived from the filename, not user data: always recompute
+  // it, so a row stored under the old digits-only rule gets the full
+  // stem when the file is re-dropped or re-imported.
+  if (!isBlank(incoming.ktv_id) && row.ktv_id !== incoming.ktv_id) {
+    row.ktv_id = incoming.ktv_id; filled++;
+  }
   var fields = ["ktv_id", "filename", "size_kb", "extension", "duration",
     "title", "singer", "singer2", "singer3", "language", "category",
     "category2", "category3"];
@@ -563,7 +573,9 @@ function importRecords(records, label) {
   records.forEach(function (inc) {
     if (!inc || typeof inc !== "object") return;
     var fn = (inc.filename || inc["KTV song"] || "").toString();
-    var id = (inc.ktv_id || inc.id || "").toString();
+    // KTV ID is derived from the filename: recompute it instead of
+    // trusting a stored value (old exports hold digits-only IDs).
+    var id = fn ? parseKtvId(fn) : (inc.ktv_id || inc.id || "").toString();
     var incSize = (inc.size_kb !== undefined && inc.size_kb !== "" && inc.size_kb !== null) ? +inc.size_kb : null;
     var row = null;
     for (var i = 0; i < rows.length; i++) {
@@ -621,7 +633,8 @@ $("inCsv").onchange = function (e) {
         var fn = baseName(path);
         // Also reads an exported ktvid.csv back in full (size, extension,
         // duration, category2/3, stored KTV ID) so it round-trips.
-        return { ktv_id: o.ktv_id || parseKtvId(fn) || "", filename: fn,
+        // KTV ID is recomputed from the filename, not read back.
+        return { ktv_id: fn ? parseKtvId(fn) : (o.ktv_id || ""), filename: fn,
           size_kb: o.size_kb !== undefined ? o.size_kb : "",
           extension: o.extension || "",
           duration: o.duration || o.last_frame_time || "",

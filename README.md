@@ -34,7 +34,7 @@ Workflow:
    It asks for the folder if you do not give one.
 3. Import the updated `ktvid.json` back into the web app (merge mode).
 
-Files are matched to rows by KTV ID (the number in the filename, e.g.
+Files are matched to rows by KTV ID (the filename stem, e.g.
 `60110007`) or by filename. Files with no matching row are listed; re-run
 with `--add` to append them as new rows. With no `ktvid.json` at all, it
 builds one from the folder scan.
@@ -87,9 +87,12 @@ Two ways to use the same app:
 
 ### How filenames are parsed
 
-- **KTV ID**: the leading digits when the filename starts with 4 or more
-  (`60110007.mkv` → `60110007`, `5566-世界最美的風景.mkv` → `5566`);
-  otherwise the filename stem itself.
+- **KTV ID**: the filename without its extension
+  (`60110007.mkv` → `60110007`, `5566-世界最美的風景.mkv` →
+  `5566-世界最美的風景`). The leading digits of a renamed file are
+  the singer (`5566`, `1931`) or a year (`2023`, `2024`), not a song
+  number — so they are not the ID; every `5566` song would otherwise
+  share the same `5566`.
 - **Numeric singers**: a singer that looks like a number (`5566-世界最美的風景`)
   is kept as the singer, not mistaken for a KTV ID — the title after the
   `-` is still read.
@@ -126,7 +129,7 @@ A JSON list; one object per song. Field names:
 
 | Field | Meaning |
 |---|---|
-| `ktv_id` | KTV ID (number in the filename, or the filename stem) |
+| `ktv_id` | KTV ID (the filename without its extension) |
 | `filename` | File name, e.g. `60110007.mkv` |
 | `size_kb` | File size in KB |
 | `extension` | `.mkv`, `.mpg`, `.DAT`, … |
