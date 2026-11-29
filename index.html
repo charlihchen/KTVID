@@ -71,6 +71,7 @@ durations stay blank here; fill them with <code>ktvid_durations.py</code> (see R
   </tr></thead>
   <tbody id="rows"></tbody>
 </table>
+<div id="more" style="margin: 10px 0;"></div>
 <div id="log"></div>
 
 <script>
@@ -312,10 +313,23 @@ function filteredRows() {
       .join(" ").toLowerCase().indexOf(q) >= 0;
   });
 }
+// How many matching rows the table shows at once. Rendering the whole
+// library as editable inputs froze the tab for 10+ seconds at 5,191 rows
+// (~14s measured) and ~26s at 12,000 rows, until the browser killed the
+// page ("Aw, Snap!", STATUS_BREAKPOINT) — in every browser, because it
+// is the page's workload, not a browser bug. Show one page only; "Show
+// more" appends the next page. Search still filters the whole library
+// and the counts below still cover all rows.
+var PAGE = 200;
+var renderLimit = PAGE;
 function render() {
-  var list = filteredRows(), html = "";
-  list.forEach(function (r) {
-    var idx = rows.indexOf(r);
+  var list = filteredRows();
+  var shown = list.slice(0, renderLimit);
+  var idxMap = new Map();
+  rows.forEach(function (r, i) { idxMap.set(r, i); });
+  var html = "";
+  shown.forEach(function (r) {
+    var idx = idxMap.get(r);
     function inp(f) {
       return '<input data-idx="' + idx + '" data-f="' + f + '" value="' + esc(r[f]) + '">';
     }
@@ -334,11 +348,23 @@ function render() {
   var noDur = rows.filter(function (r) { return isBlank(r.duration); }).length;
   var noTitle = rows.filter(function (r) { return isBlank(r.title); }).length;
   $("stats").innerHTML = "<b>" + rows.length + "</b> songs · <b>" + noDur + "</b> missing duration · <b>" + noTitle + "</b> missing title";
+  var more = $("more");
+  if (list.length > shown.length) {
+    more.innerHTML = '<button id="btnMore">Show more (' + shown.length + ' of ' + list.length + ' shown)</button>';
+  } else if (list.length) {
+    more.innerHTML = '<span style="color:var(--muted);font-size:13px">Showing all ' + list.length + ' matching songs.</span>';
+  } else {
+    more.innerHTML = "";
+  }
 }
+$("more").addEventListener("click", function (e) {
+  if (e.target && e.target.id === "btnMore") { renderLimit += PAGE; render(); }
+});
 $("rows").addEventListener("change", function (e) {
   var t = e.target;
   if (t.tagName === "INPUT" && t.dataset.idx !== undefined) {
     rows[+t.dataset.idx][t.dataset.f] = t.value;
+    indexDirty = true; // KTV ID is editable, so the lookup index must rebuild
     save(); render();
   }
 });
@@ -346,10 +372,11 @@ $("rows").addEventListener("click", function (e) {
   var t = e.target;
   if (t.dataset.del !== undefined && confirm("Delete this row?")) {
     rows.splice(+t.dataset.del, 1);
+    indexDirty = true;
     save(); render();
   }
 });
-$("search").addEventListener("input", render);
+$("search").addEventListener("input", function () { renderLimit = PAGE; render(); });
 
 /* ---- duration probing (browser-decodable containers only) ---- */
 function probeDuration(file) {
@@ -367,21 +394,61 @@ function probeDuration(file) {
 }
 
 /* ---- adding dropped / picked files ---- */
+// Fast lookup of a row by filename / KTV ID, so a drop or import of
+// thousands of files does not scan the whole library once per file
+// (that is O(n^2): 12,000 files into 5,191 rows is ~60M comparisons).
+// Buckets hold {row, idx} pairs in library order so a lookup returns
+// exactly the row the old linear scan would have returned.
+var rowIndex = { byName: new Map(), byId: new Map() };
+var indexDirty = true;
+function rebuildIndex() {
+  var byName = new Map(), byId = new Map();
+  rows.forEach(function (r, i) {
+    var name = (r.filename || "").toLowerCase();
+    if (name) {
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push({ row: r, idx: i });
+    }
+    var id = r.ktv_id || "";
+    if (id) {
+      if (!byId.has(id)) byId.set(id, []);
+      byId.get(id).push({ row: r, idx: i });
+    }
+  });
+  rowIndex = { byName: byName, byId: byId };
+  indexDirty = false;
+}
+function ensureIndex() { if (indexDirty) rebuildIndex(); }
+// The row an incoming file matches, or null. Same rule as before: the
+// filename (or KTV ID) must match AND the size must agree when both the
+// row and the file have one; same name but a different size is a
+// different file. With preferName (imports), a filename match anywhere
+// beats any KTV ID match, as the old import scan did; otherwise the
+// first match in library order wins, as the old findRow did.
+function findRowByNameId(name, id, sizeKb, preferName) {
+  ensureIndex();
+  var nameList = rowIndex.byName.get((name || "").toLowerCase()) || [];
+  var idList = id ? (rowIndex.byId.get(id) || []) : [];
+  function firstPassing(list) {
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i].row;
+      if (r.size_kb !== "" && sizeKb !== null && sizeKb !== undefined && +r.size_kb !== sizeKb) continue;
+      return r;
+    }
+    return null;
+  }
+  if (preferName) return firstPassing(nameList) || firstPassing(idList);
+  var merged = nameList.concat(idList);
+  merged.sort(function (a, b) { return a.idx - b.idx; });
+  return firstPassing(merged);
+}
 // A row is the same file when the filename (or KTV ID) matches AND the
 // file size agrees. Same name but a different size = a different file
 // (e.g. the same song in two folders, or a re-encoded copy), so it gets
 // its own row. A row with no size yet (e.g. from a CSV import) matches
 // by name and gets its size filled in.
 function findRow(file) {
-  var name = file.name.toLowerCase(), id = parseKtvId(file.name);
-  var sizeKb = Math.floor(file.size / 1024);
-  for (var i = 0; i < rows.length; i++) {
-    var r = rows[i];
-    if (r.filename.toLowerCase() !== name && !(id && r.ktv_id === id)) continue;
-    if (r.size_kb !== "" && +r.size_kb !== sizeKb) continue;
-    return r;
-  }
-  return null;
+  return findRowByNameId(file.name, parseKtvId(file.name), Math.floor(file.size / 1024), false);
 }
 var probeQueue = [], probing = 0;
 function pumpProbes() {
@@ -441,6 +508,7 @@ function handleFiles(files) {
       probeQueue.push({ file: file, row: row });
     }
   });
+  indexDirty = true;
   rows.sort(function (a, b) { return a.filename.localeCompare(b.filename); });
   save(); render(); pumpProbes();
   $("progress").textContent = "Added " + added + " · filled in " + filled + " · skipped " + skipped + " exact duplicates. Reading durations…";
@@ -578,13 +646,10 @@ function importRecords(records, label) {
     var id = fn ? parseKtvId(fn) : (inc.ktv_id || inc.id || "").toString();
     var incSize = (inc.size_kb !== undefined && inc.size_kb !== "" && inc.size_kb !== null) ? +inc.size_kb : null;
     var row = null;
-    for (var i = 0; i < rows.length; i++) {
-      var r = rows[i];
-      // Same name but a different size = a different file; keep looking.
-      if (r.size_kb !== "" && incSize !== null && +r.size_kb !== incSize) continue;
-      if (fn && r.filename.toLowerCase() === fn.toLowerCase()) { row = r; break; }
-      if (!row && id && r.ktv_id === id) row = r;
-    }
+    // Same rule as the old linear scan: a filename match wins over a
+    // KTV ID match, and same name but a different size is a different
+    // file, so keep looking.
+    row = findRowByNameId(fn, id, incSize, true);
     if (!row) {
       var fresh = { ktv_id: id || (fn ? parseKtvId(fn) || fn.replace(/\.[^.]*$/, "") : ""),
         filename: fn, size_kb: inc.size_kb !== undefined ? inc.size_kb : "",
@@ -605,6 +670,7 @@ function importRecords(records, label) {
       if (JSON.stringify(row) !== before) updated++; else skipped++;
     }
   });
+  indexDirty = true;
   rows.sort(function (a, b) { return a.filename.localeCompare(b.filename); });
   save(); render();
   $("progress").textContent = label + ": added " + added + ", filled in " + updated + ", skipped " + skipped + " (already complete).";
@@ -667,7 +733,7 @@ $("btnExportCsv").onclick = function () {
 };
 $("btnClear").onclick = function () {
   if (confirm("Delete ALL " + rows.length + " rows? Export ktvid.json first if you want a backup.")) {
-    rows = []; save(); render(); log("Library cleared.");
+    rows = []; indexDirty = true; renderLimit = PAGE; save(); render(); log("Library cleared.");
   }
 };
 
