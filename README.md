@@ -46,6 +46,23 @@ Needs ffmpeg: `ffmpeg.exe` next to the script, or imageio-ffmpeg in this
 Python, or ffmpeg on PATH. (KTVOCR already finds ffmpeg the same way, so
 if KTVOCR works, this should too.)
 
+### Fixing .mpg files with no duration
+
+A few older `.mpg` files report `Duration: N/A` (`no PTS found at end
+of file`) and no tool can read their length from the header. The helper
+above already measures those by decoding, so their durations land in
+`ktvid.json` anyway. If you want the files themselves fixed,
+`fix_mpg_durations.py` remuxes them to `.mkv` (streams copied, no
+re-encode, no quality loss):
+
+  `py -3.11 fix_mpg_durations.py <karaoke_folder> [--dry-run]`
+
+It probes every `.mpg` under the folder, remuxes only the ones with no
+duration, skips files that already have a `.mkv` next to them, and never
+touches the original `.mpg`. Play a remuxed `.mkv` to confirm it before
+deleting any original — and note a remuxed file is a new file for KTVID
+(new extension), so drop it into the app as a new row.
+
 ## Web app
 
 Two ways to use the same app:
