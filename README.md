@@ -37,7 +37,10 @@ Workflow:
 Files are matched to rows by KTV ID (the filename stem, e.g.
 `60110007`) or by filename. Files with no matching row are listed; re-run
 with `--add` to append them as new rows. With no `ktvid.json` at all, it
-builds one from the folder scan.
+builds one from the folder scan. A few older `.mpg` files carry no
+duration ffmpeg can read from the header (it reports `Duration: N/A`);
+the helper then decodes the file fully to measure it, which takes a
+few seconds per file.
 
 Needs ffmpeg: `ffmpeg.exe` next to the script, or imageio-ffmpeg in this
 Python, or ffmpeg on PATH. (KTVOCR already finds ffmpeg the same way, so

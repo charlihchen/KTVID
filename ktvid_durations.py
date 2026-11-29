@@ -100,9 +100,36 @@ def media_duration(ffmpeg, path):
     except (FileNotFoundError, OSError):
         return None
     match = re.search(r"Duration: (\d+):(\d+):([\d.]+)", proc.stderr or "")
-    if not match:
+    if match:
+        hours, minutes, seconds = match.groups()
+        return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+    # Some .mpg files (older MPEG-1/2 karaoke rips) carry no duration
+    # ffmpeg can read from the header: the probe prints "Duration: N/A".
+    # The file itself is usually fine, so decode it fully and take the
+    # last time= stamp as the length. Slower (a few seconds per file),
+    # so this only runs for files the quick probe could not read
+    # (seen 2026-11-28 on 14 .mpg files, mostly 江蕙).
+    return _decode_duration(ffmpeg, path)
+
+
+def _decode_duration(ffmpeg, path):
+    """Duration by fully decoding the file; None if that fails too."""
+    try:
+        proc = subprocess.run(
+            [ffmpeg, "-i", path, "-f", "null", "-"],
+            capture_output=True,
+            text=True,
+            errors="replace",
+            creationflags=(
+                subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+            ),
+        )
+    except (FileNotFoundError, OSError):
         return None
-    hours, minutes, seconds = match.groups()
+    times = re.findall(r"time=(\d+):(\d+):([\d.]+)", proc.stderr or "")
+    if not times:
+        return None
+    hours, minutes, seconds = times[-1]
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
