@@ -1,5 +1,5 @@
 # KTVID
-Scan Karaoke music files to log its file size, file extension, song duration, song title, singer, language, category etc. into database.
+Scan Karaoke music files to log its file size, file extension, last frame time, song title, singer, language, category etc. into database.
 
 The reason to create the repo is to help KTVOCR to have another way of identifing the Karaoke music file, not just by 
 - The OCR few video frame to get the song tile, singer
@@ -79,11 +79,25 @@ Two ways to use the same app:
    the song info for thousands of videos without typing it.
 5. **Export ktvid.json** — downloads the whole library as `ktvid.json`
    (one list, one row per song). That file is the reference KTVOCR reads.
+6. **Export ktvid.csv** — downloads the same library as a spreadsheet
+   (UTF-8 with BOM, so Chinese shows correctly in Excel). Open it in
+   Excel to sort, filter, or fix titles, then re-import it with **Import
+   master CSV** — it fills in the still-blank fields you fixed.
 
 ### How filenames are parsed
 
-- **KTV ID**: the all-digit filename stem (`60110007.mkv` → `60110007`);
+- **KTV ID**: the leading digits when the filename starts with 4 or more
+  (`60110007.mkv` → `60110007`, `5566-世界最美的風景.mkv` → `5566`);
   otherwise the filename stem itself.
+- **Numeric singers**: a singer that looks like a number (`5566-世界最美的風景`)
+  is kept as the singer, not mistaken for a KTV ID — the title after the
+  `-` is still read.
+- **No-dash names**: when the singer runs straight into the title with no
+  `-` (`1931女子偶像組合盛夏星空`), the app splits after a group name
+  (`組合`, `大合唱`, `合唱團`, `樂團`, …) or after a singer already in
+  your library. A singer the app has never seen (e.g. the band `1976`)
+  needs one manual edit — after that, later files by the same singer
+  split on their own.
 - **Renamed files** (`singer-title-language-category.ext`): the trailing
   `-<language>-<category>` is read as language + category; a singer
   joined with `+` or `&` splits into singer / singer 2.

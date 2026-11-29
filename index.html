@@ -48,6 +48,7 @@ in this browser (nothing is uploaded anywhere). Export <code>ktvid.json</code> w
   <button id="btnImportJson">Import ktvid.json…</button>
   <button id="btnImportCsv">Import master CSV…</button>
   <button id="btnExport" class="primary">Export ktvid.json</button>
+  <button id="btnExportCsv">Export ktvid.csv</button>
   <button id="btnClear" class="danger">Clear all</button>
   <input id="search" type="search" placeholder="Search filename, title, singer…">
   <input id="inFiles" type="file" multiple accept="video/*,.mkv,.mpg,.mpeg,.dat,.avi,.ts,.m2ts,.wmv,.flv,.webm,.mov" hidden>
@@ -116,10 +117,49 @@ function classifyNote(note, row) {
   return notes.join("-");
 }
 
+// Group/choir names that end a singer: a filename with no "-" that runs
+// a singer straight into its title ("1931女子偶像組合盛夏星空") splits
+// after one of these.
+var GROUP_SUFFIXES = ["大合唱", "合唱團", "女子偶像組合", "偶像組合", "組合", "樂團", "樂隊", "二重唱", "三重唱", "合唱"];
+
+// Fill singer/singer2/singer3 (duets joined with + & 、) and title.
+function setSingerTitle(row, singerPart, titlePart) {
+  var names = (singerPart || "").split(/[+&、]/).map(function (s) { return s.trim(); }).filter(Boolean);
+  row.singer = names[0] || "";
+  row.singer2 = names[1] || "";
+  row.singer3 = names[2] || "";
+  row.title = (titlePart || "").trim().replace(/\s+/g, " ");
+}
+
+// Split a dash-less stem ("singerTitle") into singer + title.
+// First tries singers already in the library (longest prefix wins, so a
+// later "1976努特" splits once "1976" is a singer somewhere), then a
+// group-name suffix. Returns null when neither can split it.
+function splitConcatenated(stem, knownSingers) {
+  var best = null, i;
+  (knownSingers || []).forEach(function (s) {
+    if (!s || s.length < 2 || stem.indexOf(s) !== 0) return;
+    var rest = stem.slice(s.length);
+    if (!rest.trim()) return;
+    if (!best || s.length > best.length) best = s;
+  });
+  if (best) return { singer: best, title: stem.slice(best.length).trim() };
+  var at = -1;
+  GROUP_SUFFIXES.forEach(function (suf) {
+    var j = stem.lastIndexOf(suf);
+    if (j >= 0 && j + suf.length < stem.length && j + suf.length > at) at = j + suf.length;
+  });
+  if (at > 0) {
+    var title = stem.slice(at).trim();
+    if (title) return { singer: stem.slice(0, at), title: title };
+  }
+  return null;
+}
+
 // Parse a karaoke filename into a ktvid.json row.
 // Handles both the numeric form (60110007.mkv) and the renamed form
 // (singer-title-language-category.ext, duets joined with + or &).
-function parseFilename(filename) {
+function parseFilename(filename, knownSingers) {
   var ext = (filename.match(/\.[^.]*$/) || [""])[0];
   var stem = filename.slice(0, filename.length - ext.length);
   var row = { ktv_id: "", filename: filename, size_kb: "", extension: ext,
@@ -146,11 +186,12 @@ function parseFilename(filename) {
   // A short English segment before a CJK title belongs to the singer's
   // name ("Au-is-雨過之後" -> singer "Au-is", title "雨過之後"), while a
   // hyphen inside the title ("You-re Gone") stays in the title.
+  // A numeric-looking singer ("5566-世界最美的風景") is a real singer, so
+  // the dash split runs even when a numeric ID was found up front.
   var dash = stem.indexOf("-");
-  var singerPart = "", titlePart = stem;
   if (dash >= 0) {
-    singerPart = stem.slice(0, dash);
-    titlePart = stem.slice(dash + 1);
+    var singerPart = stem.slice(0, dash);
+    var titlePart = stem.slice(dash + 1);
     var dash2 = titlePart.indexOf("-");
     if (dash2 >= 0) {
       var seg = titlePart.slice(0, dash2), rest = titlePart.slice(dash2 + 1);
@@ -159,14 +200,13 @@ function parseFilename(filename) {
         titlePart = rest;
       }
     }
-  }
-  if (!numericId) {
-    // A bare title with no singer (no "-") keeps the whole stem as title.
-    var names = singerPart.split(/[+&、]/).map(function (s) { return s.trim(); }).filter(Boolean);
-    row.singer = names[0] || "";
-    row.singer2 = names[1] || "";
-    row.singer3 = names[2] || "";
-    row.title = titlePart.trim().replace(/\s+/g, " ");
+    setSingerTitle(row, singerPart, titlePart);
+  } else {
+    // No "-": a singer run straight into its title ("1931女子偶像組合盛夏星空"),
+    // a bare title, or a bare numeric file (60110007.mkv).
+    var split = splitConcatenated(stem, knownSingers);
+    if (split) setSingerTitle(row, split.singer, split.title);
+    else if (!numericId) row.title = stem.trim().replace(/\s+/g, " ");
   }
   return row;
 }
@@ -215,6 +255,22 @@ function mergeRow(row, incoming) {
     if (row.language !== before.language || row.category !== before.category) filled++;
   }
   return filled;
+}
+
+// CSV for Excel: UTF-8 with BOM (so Chinese renders in Excel on Windows),
+// header row, every field quoted, CRLF line endings.
+var CSV_COLUMNS = ["ktv_id", "filename", "size_kb", "extension", "duration",
+  "title", "singer", "singer2", "singer3", "language", "category",
+  "category2", "category3"];
+function csvEscape(v) {
+  return '"' + String(v === undefined || v === null ? "" : v).replace(/"/g, '""') + '"';
+}
+function rowsToCsv(list) {
+  var lines = [CSV_COLUMNS.map(csvEscape).join(",")];
+  list.forEach(function (r) {
+    lines.push(CSV_COLUMNS.map(function (c) { return csvEscape(r[c]); }).join(","));
+  });
+  return "\uFEFF" + lines.join("\r\n") + "\r\n";
 }
 // __PURE_END__
 
@@ -328,23 +384,46 @@ function pumpProbes() {
     });
   }
 }
+// Singer names already in the library (singer/singer2/singer3), for
+// splitting dash-less filenames on a known singer.
+function knownSingerNames() {
+  var out = [];
+  rows.forEach(function (r) {
+    [r.singer, r.singer2, r.singer3].forEach(function (s) {
+      if (s && s.length >= 2 && out.indexOf(s) < 0) out.push(s);
+    });
+  });
+  return out;
+}
+
 function handleFiles(files) {
   var list = Array.prototype.slice.call(files).filter(function (f) {
     return VIDEO_EXTS.indexOf((f.name.match(/\.[^.]*$/) || [""])[0].toLowerCase()) >= 0;
   });
   if (!list.length) { $("progress").textContent = "No karaoke video files in that drop."; return; }
+  // Singers already in the library, so a dash-less file can be split on a
+  // known singer ("1976努特" once "1976" is a singer somewhere). New
+  // singers parsed from this drop teach later files in the same drop.
+  var known = knownSingerNames();
+  function teach(p) {
+    [p.singer, p.singer2, p.singer3].forEach(function (s) {
+      if (s && s.length >= 2 && known.indexOf(s) < 0) known.push(s);
+    });
+  }
   var added = 0, filled = 0, skipped = 0;
   list.forEach(function (file) {
     var existing = findRow(file), sizeKb = Math.floor(file.size / 1024);
     if (existing && existing.size_kb !== "" && +existing.size_kb === sizeKb) { skipped++; return; }
     if (existing) {
-      var parsed = parseFilename(file.name);
+      var parsed = parseFilename(file.name, known);
+      teach(parsed);
       var n = mergeRow(existing, parsed);
       if (isBlank(existing.size_kb)) { existing.size_kb = sizeKb; n++; }
       if (isBlank(existing.duration)) probeQueue.push({ file: file, row: existing });
       if (n > 0) filled++;
     } else {
-      var row = parseFilename(file.name);
+      var row = parseFilename(file.name, known);
+      teach(row);
       row.size_kb = sizeKb;
       rows.push(row); added++;
       probeQueue.push({ file: file, row: row });
@@ -538,11 +617,17 @@ $("inCsv").onchange = function (e) {
       var list = parsed.map(function (o) {
         var path = o.original_path || o.filename || o["KTV song"] || "";
         var fn = baseName(path);
-        return { ktv_id: parseKtvId(fn) || "", filename: fn,
+        // Also reads an exported ktvid.csv back in full (size, extension,
+        // duration, category2/3, stored KTV ID) so it round-trips.
+        return { ktv_id: o.ktv_id || parseKtvId(fn) || "", filename: fn,
+          size_kb: o.size_kb !== undefined ? o.size_kb : "",
+          extension: o.extension || "",
+          duration: o.duration || o.last_frame_time || "",
           title: o.title_final || o.title || "", singer: o.singer_final || o.singer || "",
           singer2: o.singer2_final || o.singer2 || "", singer3: o.singer3_final || o.singer3 || "",
           language: o.language_final || o.language || "",
-          category: o.category_final || o.category || "" };
+          category: o.category_final || o.category || "",
+          category2: o.category2 || "", category3: o.category3 || "" };
       }).filter(function (o) { return o.filename; });
       importRecords(list, "CSV import (" + list.length + " rows)");
     } catch (err) { alert("Could not read that CSV file: " + err.message); }
@@ -557,6 +642,13 @@ $("btnExport").onclick = function () {
   a.href = URL.createObjectURL(blob); a.download = "ktvid.json"; a.click();
   setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
   log("Exported ktvid.json (" + rows.length + " rows).");
+};
+$("btnExportCsv").onclick = function () {
+  var blob = new Blob([rowsToCsv(rows)], { type: "text/csv;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = "ktvid.csv"; a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  log("Exported ktvid.csv (" + rows.length + " rows).");
 };
 $("btnClear").onclick = function () {
   if (confirm("Delete ALL " + rows.length + " rows? Export ktvid.json first if you want a backup.")) {
