@@ -82,7 +82,10 @@ durations stay blank here; fill them with <code>ktvid_durations.py</code> (see R
    localStorage on this machine; use Export to save a ktvid.json file. */
 
 // __PURE_START__
-var LANGUAGES = ["英語", "國語", "日語", "韓語", "台語", "粵語"];
+var LANGUAGES = ["英語", "國語", "日語", "韓語", "台語", "粵語", "客語"];
+// Aliases seen in filenames: 臺語 is 台語, 日文 is 日語, 英文 is 英語, 韓文 is 韓語.
+var LANGUAGE_ALIASES = { "臺語": "台語", "日文": "日語", "英文": "英語", "韓文": "韓語" };
+function normalizeLanguage(p) { return LANGUAGE_ALIASES[p] || p; }
 var CATEGORIES = ["男歌星", "女歌星", "團體", "合唱", "外國男", "外國女", "外國團體"];
 var VIDEO_EXTS = [".mkv", ".mpg", ".mpeg", ".dat", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".flv", ".webm", ".mov"];
 // Containers a browser <video> element can actually decode for duration.
@@ -111,7 +114,7 @@ function parseKtvId(filename) {
 function classifyNote(note, row) {
   var parts = note.split("-"), notes = [];
   for (var i = 0; i < parts.length; i++) {
-    var p = parts[i].trim();
+    var p = normalizeLanguage(parts[i].trim());
     if (!p) continue;
     if (LANGUAGES.indexOf(p) >= 0) { if (isBlank(row.language)) row.language = p; }
     else if (CATEGORIES.indexOf(p) >= 0) { if (isBlank(row.category)) row.category = p; }
@@ -172,8 +175,8 @@ function parseFilename(filename, knownSingers) {
   row.ktv_id = parseKtvId(filename);
 
   // Tail: -<language>-<category> at the end of the stem.
-  var tail = stem.match(/-(英語|國語|日語|韓語|台語|粵語)-(男歌星|女歌星|團體|合唱|外國男|外國女|外國團體)$/);
-  if (tail) { row.language = tail[1]; row.category = tail[2]; stem = stem.slice(0, stem.length - tail[0].length); }
+  var tail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(男歌星|女歌星|團體|合唱|外國男|外國女|外國團體)$/);
+  if (tail) { row.language = normalizeLanguage(tail[1]); row.category = tail[2]; stem = stem.slice(0, stem.length - tail[0].length); }
 
   // Parenthetical notes: (國語-男歌星), (國語), (迴音經典), (瑞影), (DVD) ...
   var notes = [];
@@ -182,6 +185,24 @@ function parseFilename(filename, knownSingers) {
     if (left) notes.push(left);
     return "";
   });
+
+  // Tail: -<language>-<digits> at the end of the stem ("24味-照做-粵語-538941"):
+  // the language moves to language, the trailing number is a note for category2.
+  var numTail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(\d+)$/);
+  if (numTail) {
+    if (isBlank(row.language)) row.language = normalizeLanguage(numTail[1]);
+    notes.push(numTail[2]);
+    stem = stem.slice(0, stem.length - numTail[0].length);
+  }
+
+  // Tail: -<language> at the end of the stem ("183 Club-完美情人-國語"):
+  // the language moves to language instead of sticking to the title.
+  var langTail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)$/);
+  if (langTail) {
+    if (isBlank(row.language)) row.language = normalizeLanguage(langTail[1]);
+    stem = stem.slice(0, stem.length - langTail[0].length);
+  }
+
   if (notes.length && isBlank(row.category2)) row.category2 = notes.join(" ");
 
   // Singer - title: split on the first "-".
@@ -197,7 +218,9 @@ function parseFilename(filename, knownSingers) {
     var dash2 = titlePart.indexOf("-");
     if (dash2 >= 0) {
       var seg = titlePart.slice(0, dash2), rest = titlePart.slice(dash2 + 1);
-      if (seg.length <= 3 && /^[\u4e00-\u9fff]/.test(rest)) {
+      // Only a short Latin/digit segment ("is" in "Au-is-雨過之後") joins
+      // the singer; a CJK segment ("好孤單") is part of the title.
+      if (seg.length <= 3 && !/[\u4e00-\u9fff]/.test(seg) && /^[\u4e00-\u9fff]/.test(rest)) {
         singerPart = singerPart + "-" + seg;
         titlePart = rest;
       }
@@ -213,6 +236,10 @@ function parseFilename(filename, knownSingers) {
     // the whole stem as the title.
     else if (!/^\d+$/.test(stem) && !/^\d{4,}/.test(stem)) row.title = stem.trim().replace(/\s+/g, " ");
   }
+  // A file named "<number>-<language>" ("60110000-國語") has no singer:
+  // once the language is stripped, the bare number is the title.
+  // (A bare number with no language, "60110007.mkv", stays blank.)
+  if (isBlank(row.title) && !isBlank(row.language) && /^\d+$/.test(stem)) row.title = stem;
   return row;
 }
 

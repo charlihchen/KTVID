@@ -125,6 +125,13 @@ Two ways to use the same app:
 - **Renamed files** (`singer-title-language-category.ext`): the trailing
   `-<language>-<category>` is read as language + category; a singer
   joined with `+` or `&` splits into singer / singer 2.
+- **Trailing language**: a filename that ends in just `-<language>`
+  (`183 Club-完美情人-國語`) reads the language into Language instead
+  of leaving it stuck on the title; `-<language>-<digits>`
+  (`24味-照做-粵語-538941`) reads the language and puts the number in
+  Category 2. Aliases are normalised: `臺語` → `台語`, `日文` → `日語`,
+  `英文` → `英語`, `韓文` → `韓語`. A file named `<number>-<language>`
+  (`60110000-國語`) has no singer — the number becomes the title.
 - **Parentheses**: a note like `(迴音經典)`, `(瑞影)` or `(DVD)` goes to
   Category 2. A note that is a language–category pair, e.g.
   `(國語-男歌星)`, splits into Language `國語` + Category `男歌星`;
@@ -156,7 +163,7 @@ A JSON list; one object per song. Field names:
 | `duration` | Last frame time, `MM:SS` (e.g. `04:08`) |
 | `title` | Song title |
 | `singer`, `singer2`, `singer3` | Singers (duet: singer + singer 2) |
-| `language` | 英語 / 國語 / 日語 / 韓語 / 台語 / 粵語 |
+| `language` | 英語 / 國語 / 日語 / 韓語 / 台語 / 粵語 / 客語 |
 | `category` | 男歌星 / 女歌星 / 團體 / 合唱 / 外國男 / 外國女 / 外國團體 |
 | `category2`, `category3` | Extra notes (e.g. `迴音經典`, `唱唱練歌房`) |
 
