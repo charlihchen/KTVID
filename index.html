@@ -86,7 +86,7 @@ var LANGUAGES = ["英語", "國語", "日語", "韓語", "台語", "粵語", "�
 // Aliases seen in filenames: 臺語 is 台語, 日文 is 日語, 英文 is 英語, 韓文 is 韓語.
 var LANGUAGE_ALIASES = { "臺語": "台語", "日文": "日語", "英文": "英語", "韓文": "韓語" };
 function normalizeLanguage(p) { return LANGUAGE_ALIASES[p] || p; }
-var CATEGORIES = ["男歌星", "女歌星", "團體", "合唱", "外國男", "外國女", "外國團體", "歌曲比賽", "民謠", "過新年", "電影歌曲", "兒歌", "Christmas", "泳裝", "MTV", "KTV", "DIY KTV"];
+var CATEGORIES = ["男歌星", "女歌星", "團體", "合唱", "外國男", "外國女", "外國團體"];
 var VIDEO_EXTS = [".mkv", ".mpg", ".mpeg", ".dat", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".flv", ".webm", ".mov"];
 // Containers a browser <video> element can actually decode for duration.
 var PROBEABLE_EXTS = [".mp4", ".m4v", ".mov", ".webm", ".ogv"];
@@ -175,7 +175,7 @@ function parseFilename(filename, knownSingers) {
   row.ktv_id = parseKtvId(filename);
 
   // Tail: -<language>-<category> at the end of the stem.
-  var tail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(男歌星|女歌星|團體|合唱|外國男|外國女|外國團體|歌曲比賽|民謠|過新年|電影歌曲|兒歌|Christmas|泳裝|MTV|DIY KTV|KTV)$/);
+  var tail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(男歌星|女歌星|團體|合唱|外國男|外國女|外國團體)$/);
   if (tail) { row.language = normalizeLanguage(tail[1]); row.category = tail[2]; stem = stem.slice(0, stem.length - tail[0].length); }
 
   // Parenthetical notes: (國語-男歌星), (國語), (迴音經典), (瑞影), (DVD) ...
@@ -193,6 +193,17 @@ function parseFilename(filename, knownSingers) {
     if (isBlank(row.language)) row.language = normalizeLanguage(numTail[1]);
     notes.push(numTail[2]);
     stem = stem.slice(0, stem.length - numTail[0].length);
+  }
+
+  // Tail: -<language>-<theme> at the end of the stem ("歌手-歌名-國語-電影歌曲"):
+  // themes (歌曲比賽, 民謠, 過新年, 電影歌曲, 兒歌, Christmas, 泳裝, MTV,
+  // KTV, DIY KTV) are Category 2, not Category — the language moves to
+  // language, the theme joins the category2 notes.
+  var themeTail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(歌曲比賽|民謠|過新年|電影歌曲|兒歌|Christmas|泳裝|MTV|DIY KTV|KTV)$/);
+  if (themeTail) {
+    if (isBlank(row.language)) row.language = normalizeLanguage(themeTail[1]);
+    notes.push(themeTail[2]);
+    stem = stem.slice(0, stem.length - themeTail[0].length);
   }
 
   // Tail: -<language> at the end of the stem ("183 Club-完美情人-國語"):

@@ -125,11 +125,11 @@ Two ways to use the same app:
 - **Renamed files** (`singer-title-language-category.ext`): the trailing
   `-<language>-<category>` is read as language + category; a singer
   joined with `+` or `&` splits into singer / singer 2.
-- **Theme categories**: besides the singer types above, the category can
-  be a theme or source — `歌曲比賽`, `民謠`, `過新年`, `電影歌曲`,
-  `兒歌`, `Christmas`, `泳裝`, `MTV`, `KTV`, `DIY KTV`. They are read
-  from a trailing `-<language>-<category>` or a `(...)` note, e.g.
-  `歌手-歌名-國語-電影歌曲.mkv` or `歌手-歌名(MTV)-國語.mkv`.
+- **Theme notes**: a theme or source — `歌曲比賽`, `民謠`, `過新年`,
+  `電影歌曲`, `兒歌`, `Christmas`, `泳裝`, `MTV`, `KTV`, `DIY KTV` —
+  goes to Category 2, read from a trailing `-<language>-<theme>` or a
+  `(...)` note, e.g. `歌手-歌名-國語-電影歌曲.mkv` or
+  `歌手-歌名(MTV)-國語.mkv`.
 - **Trailing language**: a filename that ends in just `-<language>`
   (`183 Club-完美情人-國語`) reads the language into Language instead
   of leaving it stuck on the title; `-<language>-<digits>`
@@ -169,7 +169,7 @@ A JSON list; one object per song. Field names:
 | `title` | Song title |
 | `singer`, `singer2`, `singer3` | Singers (duet: singer + singer 2) |
 | `language` | 英語 / 國語 / 日語 / 韓語 / 台語 / 粵語 / 客語 |
-| `category` | 男歌星 / 女歌星 / 團體 / 合唱 / 外國男 / 外國女 / 外國團體 / 歌曲比賽 / 民謠 / 過新年 / 電影歌曲 / 兒歌 / Christmas / 泳裝 / MTV / KTV / DIY KTV |
+| `category` | 男歌星 / 女歌星 / 團體 / 合唱 / 外國男 / 外國女 / 外國團體 |
 | `category2`, `category3` | Extra notes (e.g. `迴音經典`, `唱唱練歌房`) |
 
 Example:

@@ -74,41 +74,41 @@ eq(r.language, "客語", "hakka language"); eq(r.category, "女歌星", "hakka c
 r = row("歌手-好歌-新歌.mkv");
 eq(r.singer, "歌手", "dash2 guard singer"); eq(r.title, "好歌-新歌", "dash2 guard title");
 
-// --- Theme categories (added Dec 2, 2026) ---
-// A trailing -<language>-<category> reads a theme category too.
+// --- Theme categories (added Dec 2, 2026; corrected to Category 2) ---
+// A trailing -<language>-<theme> reads the theme into Category 2.
 r = row("歌手-歌名-國語-電影歌曲.mkv");
-eq(r.title, "歌名", "movie title"); eq(r.language, "國語", "movie language"); eq(r.category, "電影歌曲", "movie category");
+eq(r.title, "歌名", "movie title"); eq(r.language, "國語", "movie language"); eq(r.category, "", "movie not category"); eq(r.category2, "電影歌曲", "movie category2");
 r = row("歌手-歌名-台語-民謠.mkv");
-eq(r.category, "民謠", "folk category");
+eq(r.category2, "民謠", "folk category2");
 r = row("歌手-歌名-國語-過新年.mkv");
-eq(r.category, "過新年", "newyear category");
+eq(r.category2, "過新年", "newyear category2");
 r = row("歌手-歌名-粵語-歌曲比賽.mkv");
-eq(r.category, "歌曲比賽", "contest category");
+eq(r.category2, "歌曲比賽", "contest category2");
 r = row("歌手-歌名-英語-Christmas.mkv");
-eq(r.category, "Christmas", "christmas category");
+eq(r.category2, "Christmas", "christmas category2");
 r = row("歌手-歌名-國語-兒歌.mkv");
-eq(r.category, "兒歌", "children category");
+eq(r.category2, "兒歌", "children category2");
 r = row("歌手-歌名-國語-泳裝.mkv");
-eq(r.category, "泳裝", "swimsuit category");
+eq(r.category2, "泳裝", "swimsuit category2");
 r = row("歌手-歌名-國語-MTV.mkv");
-eq(r.category, "MTV", "mtv tail category");
+eq(r.category2, "MTV", "mtv tail category2");
 r = row("歌手-歌名-國語-KTV.mkv");
-eq(r.category, "KTV", "ktv tail category");
+eq(r.category2, "KTV", "ktv tail category2");
 r = row("歌手-歌名-國語-DIY KTV.mkv");
-eq(r.category, "DIY KTV", "diy ktv tail category");
-// Parenthetical theme notes become category, not category2.
+eq(r.category2, "DIY KTV", "diy ktv tail category2");
+// Parenthetical theme notes stay in Category 2 (as before).
 r = row("183 Club-完美情人(MTV)-國語.mkv");
-eq(r.category, "MTV", "row5 mtv category"); eq(r.category2, "", "row5 mtv not category2");
+eq(r.category, "", "row5 mtv not category"); eq(r.category2, "MTV", "row5 mtv category2");
 r = row("歌手-歌名(兒歌).mkv");
-eq(r.category, "兒歌", "paren children category");
+eq(r.category2, "兒歌", "paren children category2");
 r = row("歌手-歌名(國語-電影歌曲).mkv");
-eq(r.language, "國語", "paren movie language"); eq(r.category, "電影歌曲", "paren movie category");
-// A stored combined category2 with a theme category splits on merge.
+eq(r.language, "國語", "paren movie language"); eq(r.category2, "電影歌曲", "paren movie category2");
+// A stored combined category2 with a theme splits language out, theme stays.
 var ex5 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration: "", title: "", singer: "", singer2: "", singer3: "", language: "", category: "", category2: "國語-電影歌曲", category3: "" };
 mergeRow(ex5, {});
 eq(ex5.language, "國語", "merge splits theme category2 language");
-eq(ex5.category, "電影歌曲", "merge splits theme category2 category");
-eq(ex5.category2, "", "merge splits theme category2 cleared");
+eq(ex5.category, "", "merge theme stays out of category");
+eq(ex5.category2, "電影歌曲", "merge theme stays category2");
 
 // --- Regressions (previously passing cases) ---
 r = row("60110007.mkv");
