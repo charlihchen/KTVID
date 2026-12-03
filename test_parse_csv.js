@@ -144,6 +144,8 @@ r = row("60111270-民謠.mkv");
 eq(r.title, "60111270", "number theme title"); eq(r.singer, "", "number theme no singer"); eq(r.category2, "民謠", "number theme category2");
 r = row("60111270-MTV.mkv");
 eq(r.title, "60111270", "number mtv title"); eq(r.category2, "MTV", "number mtv category2");
+r = row("60114715-歌曲比賽.mkv");
+eq(r.title, "60114715", "number contest title"); eq(r.singer, "", "number contest no singer"); eq(r.category2, "歌曲比賽", "number contest category2");
 r = row("60111270-國語-民謠.mkv");
 eq(r.title, "60111270", "number lang theme title"); eq(r.language, "國語", "number lang theme language"); eq(r.category2, "民謠", "number lang theme category2");
 r = row("60111270-民謠-國語.mkv");
