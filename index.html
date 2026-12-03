@@ -203,12 +203,14 @@ function parseFilename(filename, knownSingers) {
   }
 
   // Tail: a bare -<theme> ("歌手-歌名-MTV"): the theme is still a
-  // Category 2 note, as long as a singer-title split remains after it —
+  // Category 2 note, as long as a singer-title split remains after it,
+  // or the rest is a bare number ("60111270-民謠" -> title 60111270) —
   // a file whose title itself is the theme ("歌手-民謠") keeps its title.
   // This runs first so a double theme ("...-國語-電影歌曲-MTV") peels in
   // two passes: the bare theme here, the language theme below.
   var themeOnlyTail = stem.match(/-(歌曲比賽|民謠|過新年|電影歌曲|兒歌|[Cc]hristmas|泳裝|MTV|DIY KTV|KTV)$/);
-  if (themeOnlyTail && stem.slice(0, stem.length - themeOnlyTail[0].length).indexOf("-") >= 0) {
+  var themeOnlyRest = themeOnlyTail ? stem.slice(0, stem.length - themeOnlyTail[0].length) : "";
+  if (themeOnlyTail && (themeOnlyRest.indexOf("-") >= 0 || /^\d+$/.test(themeOnlyRest))) {
     notes.push(normalizeTheme(themeOnlyTail[1]));
     stem = stem.slice(0, stem.length - themeOnlyTail[0].length);
   }
@@ -272,10 +274,11 @@ function parseFilename(filename, knownSingers) {
     // the whole stem as the title.
     else if (!/^\d+$/.test(stem) && !/^\d{4,}/.test(stem)) row.title = stem.trim().replace(/\s+/g, " ");
   }
-  // A file named "<number>-<language>" ("60110000-國語") has no singer:
-  // once the language is stripped, the bare number is the title.
-  // (A bare number with no language, "60110007.mkv", stays blank.)
-  if (isBlank(row.title) && !isBlank(row.language) && /^\d+$/.test(stem)) row.title = stem;
+  // A file named "<number>-<language>" ("60110000-國語") or
+  // "<number>-<theme>" ("60111270-民謠") has no singer: once the tail is
+  // stripped, the bare number is the title. (A bare number with no
+  // metadata at all, "60110007.mkv", stays blank.)
+  if (isBlank(row.title) && (!isBlank(row.language) || !isBlank(row.category) || !isBlank(row.category2)) && /^\d+$/.test(stem)) row.title = stem;
   return row;
 }
 

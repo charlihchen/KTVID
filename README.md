@@ -130,8 +130,9 @@ Two ways to use the same app:
   goes to Category 2, read from a trailing `-<language>-<theme>`,
   `-<theme>-<language>`, a bare `-<theme>`, or a `(...)` note, e.g.
   `歌手-歌名-國語-電影歌曲.mkv`, `歌手-歌名-MTV.mkv`, or
-  `歌手-歌名(MTV)-國語.mkv`. A lowercase `christmas` is written back as
-  `Christmas`. Re-importing also heals old rows: a theme stored in
+  `歌手-歌名(MTV)-國語.mkv`. A bare number file with a theme
+  (`60111270-民謠.mkv`) takes the number as its title. A lowercase
+  `christmas` is written back as `Christmas`. Re-importing also heals old rows: a theme stored in
   Category moves to Category 2, and a theme stuck on the end of a title
   peels off into Category 2.
 - **Trailing language**: a filename that ends in just `-<language>`

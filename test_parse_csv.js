@@ -139,6 +139,16 @@ var ex10 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration
 mergeRow(ex10, {});
 eq(ex10.title, "電影歌曲", "merge leaves theme-only title");
 
+// --- Bare-number files with a theme tail ---
+r = row("60111270-民謠.mkv");
+eq(r.title, "60111270", "number theme title"); eq(r.singer, "", "number theme no singer"); eq(r.category2, "民謠", "number theme category2");
+r = row("60111270-MTV.mkv");
+eq(r.title, "60111270", "number mtv title"); eq(r.category2, "MTV", "number mtv category2");
+r = row("60111270-國語-民謠.mkv");
+eq(r.title, "60111270", "number lang theme title"); eq(r.language, "國語", "number lang theme language"); eq(r.category2, "民謠", "number lang theme category2");
+r = row("60111270-民謠-國語.mkv");
+eq(r.title, "60111270", "number theme lang title"); eq(r.language, "國語", "number theme lang language"); eq(r.category2, "民謠", "number theme lang category2");
+
 // --- Regressions (previously passing cases) ---
 r = row("60110007.mkv");
 eq(r.ktv_id, "60110007", "bare numeric id"); eq(r.title, "", "bare numeric title"); eq(r.singer, "", "bare numeric singer");
