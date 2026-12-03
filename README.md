@@ -127,9 +127,13 @@ Two ways to use the same app:
   joined with `+` or `&` splits into singer / singer 2.
 - **Theme notes**: a theme or source — `歌曲比賽`, `民謠`, `過新年`,
   `電影歌曲`, `兒歌`, `Christmas`, `泳裝`, `MTV`, `KTV`, `DIY KTV` —
-  goes to Category 2, read from a trailing `-<language>-<theme>` or a
-  `(...)` note, e.g. `歌手-歌名-國語-電影歌曲.mkv` or
-  `歌手-歌名(MTV)-國語.mkv`.
+  goes to Category 2, read from a trailing `-<language>-<theme>`,
+  `-<theme>-<language>`, a bare `-<theme>`, or a `(...)` note, e.g.
+  `歌手-歌名-國語-電影歌曲.mkv`, `歌手-歌名-MTV.mkv`, or
+  `歌手-歌名(MTV)-國語.mkv`. A lowercase `christmas` is written back as
+  `Christmas`. Re-importing also heals old rows: a theme stored in
+  Category moves to Category 2, and a theme stuck on the end of a title
+  peels off into Category 2.
 - **Trailing language**: a filename that ends in just `-<language>`
   (`183 Club-完美情人-國語`) reads the language into Language instead
   of leaving it stuck on the title; `-<language>-<digits>`

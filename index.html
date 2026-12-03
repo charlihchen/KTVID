@@ -87,6 +87,13 @@ var LANGUAGES = ["英語", "國語", "日語", "韓語", "台語", "粵語", "�
 var LANGUAGE_ALIASES = { "臺語": "台語", "日文": "日語", "英文": "英語", "韓文": "韓語" };
 function normalizeLanguage(p) { return LANGUAGE_ALIASES[p] || p; }
 var CATEGORIES = ["男歌星", "女歌星", "團體", "合唱", "外國男", "外國女", "外國團體"];
+
+// Theme/source notes are Category 2, not Category: 歌曲比賽, 民謠, 過新年,
+// 電影歌曲, 兒歌, Christmas, 泳裝, MTV, KTV, DIY KTV.
+var THEME_CATEGORIES = ["歌曲比賽", "民謠", "過新年", "電影歌曲", "兒歌", "Christmas", "泳裝", "MTV", "KTV", "DIY KTV"];
+function isTheme(v) { return THEME_CATEGORIES.indexOf(v) >= 0; }
+// "christmas" in any case is the Christmas theme.
+function normalizeTheme(v) { return v === "christmas" ? "Christmas" : v; }
 var VIDEO_EXTS = [".mkv", ".mpg", ".mpeg", ".dat", ".mp4", ".avi", ".ts", ".m2ts", ".wmv", ".flv", ".webm", ".mov"];
 // Containers a browser <video> element can actually decode for duration.
 var PROBEABLE_EXTS = [".mp4", ".m4v", ".mov", ".webm", ".ogv"];
@@ -118,7 +125,7 @@ function classifyNote(note, row) {
     if (!p) continue;
     if (LANGUAGES.indexOf(p) >= 0) { if (isBlank(row.language)) row.language = p; }
     else if (CATEGORIES.indexOf(p) >= 0) { if (isBlank(row.category)) row.category = p; }
-    else notes.push(p);
+    else notes.push(normalizeTheme(p));
   }
   return notes.join("-");
 }
@@ -195,15 +202,33 @@ function parseFilename(filename, knownSingers) {
     stem = stem.slice(0, stem.length - numTail[0].length);
   }
 
+  // Tail: a bare -<theme> ("歌手-歌名-MTV"): the theme is still a
+  // Category 2 note, as long as a singer-title split remains after it —
+  // a file whose title itself is the theme ("歌手-民謠") keeps its title.
+  // This runs first so a double theme ("...-國語-電影歌曲-MTV") peels in
+  // two passes: the bare theme here, the language theme below.
+  var themeOnlyTail = stem.match(/-(歌曲比賽|民謠|過新年|電影歌曲|兒歌|[Cc]hristmas|泳裝|MTV|DIY KTV|KTV)$/);
+  if (themeOnlyTail && stem.slice(0, stem.length - themeOnlyTail[0].length).indexOf("-") >= 0) {
+    notes.push(normalizeTheme(themeOnlyTail[1]));
+    stem = stem.slice(0, stem.length - themeOnlyTail[0].length);
+  }
+
   // Tail: -<language>-<theme> at the end of the stem ("歌手-歌名-國語-電影歌曲"):
-  // themes (歌曲比賽, 民謠, 過新年, 電影歌曲, 兒歌, Christmas, 泳裝, MTV,
-  // KTV, DIY KTV) are Category 2, not Category — the language moves to
+  // themes are Category 2, not Category — the language moves to
   // language, the theme joins the category2 notes.
-  var themeTail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(歌曲比賽|民謠|過新年|電影歌曲|兒歌|Christmas|泳裝|MTV|DIY KTV|KTV)$/);
+  var themeTail = stem.match(/-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-(歌曲比賽|民謠|過新年|電影歌曲|兒歌|[Cc]hristmas|泳裝|MTV|DIY KTV|KTV)$/);
   if (themeTail) {
     if (isBlank(row.language)) row.language = normalizeLanguage(themeTail[1]);
-    notes.push(themeTail[2]);
+    notes.push(normalizeTheme(themeTail[2]));
     stem = stem.slice(0, stem.length - themeTail[0].length);
+  }
+
+  // Tail: -<theme>-<language> ("歌手-歌名-電影歌曲-國語"): same result.
+  var themeLangTail = stem.match(/-(歌曲比賽|民謠|過新年|電影歌曲|兒歌|[Cc]hristmas|泳裝|MTV|DIY KTV|KTV)-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)$/);
+  if (themeLangTail) {
+    if (isBlank(row.language)) row.language = normalizeLanguage(themeLangTail[2]);
+    notes.push(normalizeTheme(themeLangTail[1]));
+    stem = stem.slice(0, stem.length - themeLangTail[0].length);
   }
 
   // Tail: -<language> at the end of the stem ("183 Club-完美情人-國語"):
@@ -302,6 +327,30 @@ function mergeRow(row, incoming) {
     var left = classifyNote(row.category2, row);
     row.category2 = left;
     if (row.language !== before.language || row.category !== before.category) filled++;
+  }
+  // A theme stored in Category (e.g. by an older export) moves to
+  // Category 2 on re-import, since themes are Category 2.
+  if (!isBlank(row.category) && isTheme(normalizeTheme(row.category))) {
+    var moved = normalizeTheme(row.category);
+    row.category2 = isBlank(row.category2) ? moved : row.category2 + " " + moved;
+    row.category = ""; filled++;
+  }
+  // A theme stuck on the end of the title peels into Category 2
+  // ("歌名-國語-電影歌曲" -> title 歌名, language 國語, category2 電影歌曲;
+  // "歌名-MTV" -> title 歌名, category2 MTV). A title that is only the
+  // theme is left alone.
+  if (!isBlank(row.title)) {
+    var peel = row.title.match(/-(?:(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語)-)?(歌曲比賽|民謠|過新年|電影歌曲|兒歌|[Cc]hristmas|泳裝|MTV|DIY KTV|KTV)(?:-(英語|英文|國語|日語|日文|韓語|韓文|台語|臺語|粵語|客語))?$/);
+    if (peel) {
+      var rest = row.title.slice(0, row.title.length - peel[0].length);
+      if (!isBlank(rest)) {
+        var peelLang = peel[1] ? normalizeLanguage(peel[1]) : (peel[3] ? normalizeLanguage(peel[3]) : "");
+        if (peelLang && isBlank(row.language)) row.language = peelLang;
+        var peelTheme = normalizeTheme(peel[2]);
+        row.category2 = isBlank(row.category2) ? peelTheme : row.category2 + " " + peelTheme;
+        row.title = rest; filled++;
+      }
+    }
   }
   return filled;
 }

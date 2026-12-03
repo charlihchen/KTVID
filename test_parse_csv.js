@@ -110,6 +110,35 @@ eq(ex5.language, "國語", "merge splits theme category2 language");
 eq(ex5.category, "", "merge theme stays out of category");
 eq(ex5.category2, "電影歌曲", "merge theme stays category2");
 
+// --- Theme extras: theme-before-language, bare theme tail, lowercase christmas ---
+r = row("歌手-歌名-電影歌曲-國語.mkv");
+eq(r.language, "國語", "theme-lang language"); eq(r.category2, "電影歌曲", "theme-lang category2");
+r = row("歌手-歌名-MTV.mkv");
+eq(r.title, "歌名", "bare theme title"); eq(r.category2, "MTV", "bare theme category2");
+r = row("歌手-民謠.mkv");
+eq(r.title, "民謠", "theme as title kept"); eq(r.category2, "", "theme as title no category2");
+r = row("歌手-歌名-英語-christmas.mkv");
+eq(r.category2, "Christmas", "lowercase christmas tail");
+r = row("歌手-歌名(christmas).mkv");
+eq(r.category2, "Christmas", "lowercase christmas paren");
+// Merge: a theme stored in Category demotes to Category 2.
+var ex6 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration: "", title: "", singer: "", singer2: "", singer3: "", language: "", category: "MTV", category2: "", category3: "" };
+mergeRow(ex6, {});
+eq(ex6.category, "", "merge demotes theme category"); eq(ex6.category2, "MTV", "merge demotes theme to category2");
+var ex7 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration: "", title: "", singer: "", singer2: "", singer3: "", language: "", category: "MTV", category2: "泳裝", category3: "" };
+mergeRow(ex7, {});
+eq(ex7.category2, "泳裝 MTV", "merge demotes theme appends to category2");
+// Merge: a theme stuck on the title peels into Category 2.
+var ex8 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration: "", title: "歌名-國語-電影歌曲", singer: "", singer2: "", singer3: "", language: "", category: "", category2: "", category3: "" };
+mergeRow(ex8, {});
+eq(ex8.title, "歌名", "merge peels theme title"); eq(ex8.language, "國語", "merge peels theme language"); eq(ex8.category2, "電影歌曲", "merge peels theme category2");
+var ex9 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration: "", title: "歌名-MTV", singer: "", singer2: "", singer3: "", language: "", category: "", category2: "", category3: "" };
+mergeRow(ex9, {});
+eq(ex9.title, "歌名", "merge peels bare theme title"); eq(ex9.category2, "MTV", "merge peels bare theme category2");
+var ex10 = { ktv_id: "", filename: "x.mkv", size_kb: "", extension: "", duration: "", title: "電影歌曲", singer: "", singer2: "", singer3: "", language: "", category: "", category2: "", category3: "" };
+mergeRow(ex10, {});
+eq(ex10.title, "電影歌曲", "merge leaves theme-only title");
+
 // --- Regressions (previously passing cases) ---
 r = row("60110007.mkv");
 eq(r.ktv_id, "60110007", "bare numeric id"); eq(r.title, "", "bare numeric title"); eq(r.singer, "", "bare numeric singer");
