@@ -175,7 +175,7 @@ A JSON list; one object per song. Field names:
 | `singer`, `singer2`, `singer3` | Singers (duet: singer + singer 2) |
 | `language` | 英語 / 國語 / 日語 / 韓語 / 台語 / 粵語 / 客語 |
 | `category` | 男歌星 / 女歌星 / 團體 / 合唱 / 外國男 / 外國女 / 外國團體 |
-| `category2`, `category3` | Extra notes (e.g. `迴音經典`, `唱唱練歌房`) |
+| `category2`, `category3` | Extra notes (e.g. `迴音經典`, `唱唱練歌房`, `民謠`, `歌曲比賽`etc.) |
 
 Example:
 
